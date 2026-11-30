@@ -16,7 +16,7 @@ export const searchScore = (label, search) => {
 
 /**
  * A dropdown you can type in. Pick from the list or type the first letters to narrow it down.
- * options: [{ value, label }]
+ * options: [{ value, label, badge?, note? }]  (badge/note are shown on the right, not searched)
  */
 const DisciplineSearchSelect = ({ value, onChange, options, placeholder = 'Pick...', disabled = false }) => {
   const [open, setOpen] = useState(false);
@@ -40,7 +40,13 @@ const DisciplineSearchSelect = ({ value, onChange, options, placeholder = 'Pick.
               {options.map((o) => (
                 <CommandItem key={o.value} value={o.label} onSelect={() => { onChange(String(o.value)); setOpen(false); }}>
                   <Check className={`mr-2 h-4 w-4 ${String(o.value) === String(value) ? 'opacity-100' : 'opacity-0'}`} />
-                  {o.label}
+                  <span className="flex-1 truncate">{o.label}</span>
+                  {o.badge && (
+                    <span className="ml-2 flex shrink-0 items-center gap-1.5">
+                      <span className="rounded border border-blue-300 bg-blue-50 px-1.5 py-0 text-[10px] text-blue-700">{o.badge}</span>
+                      {o.note && <span className="text-[10px] text-muted-foreground">{o.note}</span>}
+                    </span>
+                  )}
                 </CommandItem>
               ))}
             </CommandGroup>

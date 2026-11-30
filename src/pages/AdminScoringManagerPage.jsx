@@ -68,6 +68,19 @@ const AdminScoringManagerPage = () => {
         return () => { cancelled = true; };
     }, [disciplineId, toast]);
 
+    // Which disciplines already have a score sheet saved: type + date, keyed by discipline id.
+    const [linked, setLinked] = useState({});
+    useEffect(() => {
+        let cancelled = false;
+        supabase.from('scoring_rules').select('discipline_id, sheet_type, updated_at').then(({ data }) => {
+            if (cancelled || !data) return;
+            setLinked(Object.fromEntries(data.map(r => [String(r.discipline_id), r])));
+        });
+        return () => { cancelled = true; };
+    }, [rules?.updated_at, rules?.exists, rules?.sheet_type]);
+    const savedDate = r => (r?.updated_at ? new Date(r.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+    const linkedDisciplines = disciplines.filter(d => linked[String(d.id)]);
+
     const discipline = disciplines.find(d => String(d.id) === String(disciplineId));
     const disciplineLabel = d => (d.sub_association_type ? `${d.name} (${d.sub_association_type})` : d.name);
 
@@ -105,12 +118,52 @@ const AdminScoringManagerPage = () => {
                                         value={disciplineId}
                                         onChange={setDisciplineId}
                                         disabled={!associationId || loadingDisciplines}
-                                        options={disciplines.map(d => ({ value: String(d.id), label: disciplineLabel(d) }))}
+                                        options={disciplines.map(d => {
+                                            const l = linked[String(d.id)];
+                                            return {
+                                                value: String(d.id),
+                                                label: disciplineLabel(d),
+                                                badge: l ? (SHEET_TYPES[l.sheet_type] || SHEET_TYPES.general).label : undefined,
+                                                note: l ? savedDate(l) && `Saved ${savedDate(l)}` : undefined,
+                                            };
+                                        })}
                                         placeholder={!associationId ? 'Pick an association first' : loadingDisciplines ? 'Loading...' : disciplines.length === 0 ? 'No disciplines' : 'Pick a discipline'}
                                     />
                                 </div>
                             </CardContent>
                         </Card>
+
+                        {associationId && !loadingDisciplines && (
+                            <Card className="mb-4">
+                                <CardHeader>
+                                    <CardTitle>Live in the Scoring Portal ({linkedDisciplines.length} of {disciplines.length})</CardTitle>
+                                    <p className="text-sm text-muted-foreground">Disciplines of this association that have a score sheet. Click one to open it.</p>
+                                </CardHeader>
+                                <CardContent>
+                                    {linkedDisciplines.length === 0 ? (
+                                        <p className="text-sm text-muted-foreground">No disciplines saved yet.</p>
+                                    ) : (
+                                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                            {linkedDisciplines.map(d => {
+                                                const l = linked[String(d.id)];
+                                                return (
+                                                    <button key={d.id} type="button" onClick={() => setDisciplineId(String(d.id))}
+                                                        className="flex flex-col items-start gap-1 rounded-md border p-2 text-left text-sm hover:bg-muted/50">
+                                                        <span className="font-medium">{disciplineLabel(d)}</span>
+                                                        <span className="flex flex-wrap items-center gap-1.5">
+                                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-blue-50 text-blue-700 border-blue-300">
+                                                                {(SHEET_TYPES[l.sheet_type] || SHEET_TYPES.general).label}
+                                                            </Badge>
+                                                            {savedDate(l) && <span className="text-[10px] text-muted-foreground">Saved {savedDate(l)}</span>}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        )}
 
                         {disciplineId && (
                             <Card>

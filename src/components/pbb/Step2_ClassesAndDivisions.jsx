@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useCallback, createContext, useContext } from 'react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { useToast } from '@/components/ui/use-toast';
@@ -15,16 +15,11 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { getAssociationLogo, getDefaultAssociationIcon } from '@/lib/associationsData';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { supabase } from '@/lib/supabaseClient';
-import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
-
-// Score sheet type + date saved per discipline (from Scoring Manager), keyed by discipline id.
-const ScoringTagsContext = createContext({});
 
 const DisciplineCheckboxWithDualApproved = ({ disc, selectedDisciplineKeys, onDisciplineToggle, getDisciplineKey, dualApprovedAssociations, dualApprovedSelections, onDualApprovedToggle, displayName, vrhRanchCowWorkOptions, selectedVrhRanchCowWork, onVrhRanchCowWorkSelect, maxReached = false }) => {
     const isSelected = selectedDisciplineKeys.has(getDisciplineKey(disc));
     const disciplineKey = getDisciplineKey(disc);
     const isDisabled = !isSelected && maxReached;
-    const scoringTag = useContext(ScoringTagsContext)[String(disc.id)];
 
     // Check if this is VRH-RHC Ranch CowWork for AQHA
     const showVrhRanchCowWorkDropdown = isSelected &&
@@ -45,18 +40,6 @@ const DisciplineCheckboxWithDualApproved = ({ disc, selectedDisciplineKeys, onDi
                 <Label htmlFor={`disc-${disc.id}`} className="font-normal cursor-pointer text-sm">
                     {displayName || disc.name}
                 </Label>
-                {scoringTag && SHEET_TYPES[scoringTag.sheet_type] && (
-                    <span className="inline-flex items-center gap-1.5 flex-wrap">
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-blue-50 text-blue-700 border-blue-300">
-                            {SHEET_TYPES[scoringTag.sheet_type].label}
-                        </Badge>
-                        {scoringTag.updated_at && (
-                            <span className="text-[10px] text-muted-foreground" title={new Date(scoringTag.updated_at).toLocaleString()}>
-                                Saved {new Date(scoringTag.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-                            </span>
-                        )}
-                    </span>
-                )}
             </div>
             {/* VRH-RHC Ranch CowWork Multiple Selection */}
             {showVrhRanchCowWorkDropdown && (
@@ -638,16 +621,6 @@ export const Step2_ClassesAndDivisions = ({ formData, setFormData, disciplineLib
         
         return allDualApprovedWith;
     }, [formData.subAssociationSelections]);
-
-    const [scoringTags, setScoringTags] = useState({});
-    useEffect(() => {
-        let cancelled = false;
-        supabase.from('scoring_rules').select('discipline_id, sheet_type, updated_at').then(({ data }) => {
-            if (cancelled || !data) return;
-            setScoringTags(Object.fromEntries(data.map((r) => [String(r.discipline_id), r])));
-        });
-        return () => { cancelled = true; };
-    }, []);
 
     const selectedDisciplineKeys = useMemo(() => 
         new Set([...(formData.disciplines || []), ...(formData.extraClasses || [])].map(d => {
@@ -1272,7 +1245,6 @@ export const Step2_ClassesAndDivisions = ({ formData, setFormData, disciplineLib
     };
 
     return (
-        <ScoringTagsContext.Provider value={scoringTags}>
         <motion.div key="step2" initial={{ opacity: 0, x: 50 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -50 }}>
             <CardHeader className="pb-3">
                 <CardTitle className="text-xl">Step {stepNumber}: Select Disciplines</CardTitle>
@@ -1467,6 +1439,5 @@ export const Step2_ClassesAndDivisions = ({ formData, setFormData, disciplineLib
                 </Dialog>
             </CardContent>
         </motion.div>
-        </ScoringTagsContext.Provider>
     );
 };
