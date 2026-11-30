@@ -1,20 +1,58 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Plus, CheckCircle2, Trash2, Ban } from 'lucide-react';
+import { Loader2, Plus, CheckCircle2, Trash2, Ban, Check, Pencil, ChevronDown, Timer, Play, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
 import { nextWorkOrder, cleanBackNumber, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
-import { parseTime, formatTime, rankByTime, penaltySeconds } from '@/lib/scoringTime';
+import { parseTime, formatTime, rankByTime, penaltySeconds, runoffOf } from '@/lib/scoringTime';
 import { tieGroups } from '@/lib/manualTies';
 import ManualTiePanel from '@/components/scoring/ManualTiePanel';
 import { useManualOrder } from '@/components/scoring/useManualOrder';
 
+// Simple stopwatch: Start, Stop, Record time. "Record time" puts the seconds into the time box.
+const Stopwatch = ({ onRecord }) => {
+  const [running, setRunning] = useState(false);
+  const [ms, setMs] = useState(0);
+  const startRef = useRef(0);
+
+  useEffect(() => {
+    if (!running) return undefined;
+    const id = setInterval(() => setMs(performance.now() - startRef.current), 31);
+    return () => clearInterval(id);
+  }, [running]);
+
+  const start = () => { startRef.current = performance.now() - ms; setRunning(true); };
+  const stop = () => { setMs(performance.now() - startRef.current); setRunning(false); };
+  const reset = () => { setRunning(false); setMs(0); };
+  const seconds = Math.round(ms) / 1000;
+
+  return (
+    <div className="flex basis-full flex-wrap items-center gap-2 rounded-md bg-muted/40 px-2 py-1.5">
+      <Timer className="h-4 w-4 text-muted-foreground" />
+      <span className="w-24 font-mono text-xl font-bold tabular-nums">{seconds.toFixed(3)}</span>
+      {running ? (
+        <Button size="sm" variant="destructive" onClick={stop}><Square className="mr-1 h-4 w-4" />Stop</Button>
+      ) : (
+        <Button size="sm" variant="outline" onClick={start}><Play className="mr-1 h-4 w-4" />{ms > 0 ? 'Resume' : 'Start'}</Button>
+      )}
+      <Button size="sm" disabled={running || ms <= 0} onClick={() => { onRecord(seconds); reset(); }}>
+        <Check className="mr-1 h-4 w-4" />Record time{ms > 0 && !running ? ` → ${seconds.toFixed(3)}` : ''}
+      </Button>
+      <Button size="sm" variant="ghost" disabled={ms === 0 && !running} onClick={reset}>Reset</Button>
+    </div>
+  );
+};
+
 // One horse: type its time, add penalties (seconds), or mark "DQ / No time".
 // The time is saved when you leave the box or press Enter.
-const TimeRow = ({ entry, placing, finalSeconds, rules, locked, onTime, onNoTime, onPenalty, onRemove }) => {
+const TimeRow = ({ entry, placing, finalSeconds, rules, locked: classLocked, onTime, onNoTime, onPenalty, onRemove, onDone, onEdit }) => {
+  // "Done" is saved with the exhibitor: the row locks and folds up to one line.
+  const isDone = !!entry.is_done;
+  const [peek, setPeek] = useState(false);
+  const locked = classLocked || isDone;
   const penalties = (rules?.penalties || []).filter((p) => !p.kind || p.kind === 'normal');
   const extra = penaltySeconds(entry, rules);
   const [draft, setDraft] = useState(entry.time_seconds != null ? formatTime(entry.time_seconds) : '');
@@ -27,8 +65,36 @@ const TimeRow = ({ entry, placing, finalSeconds, rules, locked, onTime, onNoTime
     onTime(parsed);
   };
 
+  // A time must be saved (or DQ) before Done. Save the box first in case it is still being typed.
+  const canFinish = entry.no_time || entry.time_seconds != null || parseTime(draft) !== null;
+  const finish = () => {
+    const parsed = parseTime(draft);
+    if (!entry.no_time && parsed !== null && parsed !== (entry.time_seconds != null ? Number(entry.time_seconds) : null)) {
+      onDone({ time_seconds: parsed });
+    } else onDone({});
+  };
+
+  // Finished exhibitor: one short line. Click to look at it.
+  if (isDone && !peek) {
+    return (
+      <button
+        type="button"
+        id={`entry-${entry.id}`}
+        onClick={() => setPeek(true)}
+        title="Click to see the details"
+        className="flex w-full items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2 text-left hover:bg-muted/60"
+      >
+        <span className="w-14 text-base font-bold">{entry.no_time ? 'DQ' : placing ? ordinal(placing) : '—'}</span>
+        <span className="text-base font-semibold">Back # {entry.back_number}</span>
+        <span className="text-sm text-muted-foreground">{workOrderLabel(entry.work_order)}</span>
+        <span className="ml-auto text-lg font-bold">{entry.no_time ? 'DQ' : finalSeconds !== null ? formatTime(finalSeconds) : '—'}</span>
+        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+      </button>
+    );
+  }
+
   return (
-    <div className={`flex flex-wrap items-center gap-3 rounded-lg border p-3 ${entry.no_time ? 'bg-muted/50' : 'bg-card'}`}>
+    <div id={`entry-${entry.id}`} className={`flex flex-wrap items-center gap-3 rounded-lg border p-3 ${entry.no_time ? 'bg-muted/50' : 'bg-card'}`}>
       <span className="w-14 text-lg font-bold">{entry.no_time ? 'DQ' : placing ? ordinal(placing) : '—'}</span>
       <span className="min-w-[90px]">
         <span className="block text-xl font-bold">#{entry.back_number}</span>
@@ -53,6 +119,9 @@ const TimeRow = ({ entry, placing, finalSeconds, rules, locked, onTime, onNoTime
           {extra > 0 && <span className="text-xs text-muted-foreground"> (+{extra} sec penalties)</span>}
         </span>
       )}
+      {!locked && !entry.no_time && (
+        <Stopwatch onRecord={(sec) => { setDraft(formatTime(sec)); onTime(sec); }} />
+      )}
       {!entry.no_time && penalties.length > 0 && (
         <div className="flex basis-full flex-wrap items-center gap-1.5">
           {penalties.map((p) => {
@@ -72,10 +141,25 @@ const TimeRow = ({ entry, placing, finalSeconds, rules, locked, onTime, onNoTime
           })}
         </div>
       )}
+      {isDone && !classLocked && (
+        <div className="ml-auto flex items-center gap-1">
+          <Button size="sm" variant="ghost" onClick={() => setPeek(false)}>Hide</Button>
+          <Button size="sm" variant="outline" onClick={() => { onEdit(); setPeek(false); }}>
+            <Pencil className="mr-1 h-4 w-4" />Edit
+          </Button>
+        </div>
+      )}
+      {isDone && classLocked && (
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setPeek(false)}>Hide</Button>
+      )}
       {!locked && (
         <div className="ml-auto flex items-center gap-1">
           <Button size="sm" variant={entry.no_time ? 'default' : 'outline'} onClick={onNoTime}>
             <Ban className="mr-1.5 h-4 w-4" />{entry.no_time ? 'Add a time' : 'DQ / No time'}
+          </Button>
+          <Button size="sm" disabled={!canFinish} onClick={finish}
+            title={canFinish ? undefined : 'Type a time first (or mark DQ / No time)'}>
+            <Check className="mr-1 h-4 w-4" />Done
           </Button>
           <Button size="sm" variant="ghost" className="text-destructive" onClick={onRemove} aria-label="Remove exhibitor">
             <Trash2 className="h-4 w-4" />
@@ -107,9 +191,15 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
   const setAll = useCallback((next) => { entriesRef.current = next; setEntries(next); }, []);
   const [manualOrder, saveManualOrder] = useManualOrder(showId, sheetKey);
   const ranking = useMemo(() => rankByTime(entries, rules, manualOrder), [entries, rules, manualOrder]);
+  // Groups tied on the FIRST run (the runoff is not used here, so a runoff can still be changed).
   const tied = useMemo(
-    () => tieGroups(rankByTime(entries, rules, []).ranked, manualOrder, (x) => ({ id: x.id, label: `#${x.back_number}` })),
+    () => tieGroups(rankByTime(entries, rules, [], { useRunoff: false }).ranked, manualOrder, (x) => ({ id: x.id, label: `#${x.back_number}`, runoff: runoffOf(x) }))
+      .map((g) => ({ ...g, members: g.members.map((m, n) => ({ m, n })).sort((a, b) => (a.m.runoff - b.m.runoff) || (a.n - b.n)).map((x) => x.m) })),
     [entries, rules, manualOrder],
+  );
+  const runoffValues = useMemo(
+    () => Object.fromEntries(entries.filter((x) => x.runoff_seconds != null).map((x) => [x.id, Number(x.runoff_seconds)])),
+    [entries],
   );
   const placingOf = (id) => ranking.ranked.find((x) => x.id === id)?.placing ?? null;
   const finalOf = (id) => ranking.ranked.find((x) => x.id === id)?.time ?? null;
@@ -159,7 +249,21 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
     }
     setBackNumber('');
     await load();
-    addInputRef.current?.focus({ preventScroll: true });
+    // The new exhibitor is the last row: scroll down to it so the time can be typed at once.
+    const last = entriesRef.current[entriesRef.current.length - 1];
+    setTimeout(() => {
+      const row = last && document.getElementById(`entry-${last.id}`);
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      row?.querySelector('input')?.focus({ preventScroll: true });
+    }, 80);
+  };
+
+  // After "Done": jump back up to the Add box so the next back number can be typed.
+  const goToAddBox = () => {
+    setTimeout(() => {
+      addInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      addInputRef.current?.focus({ preventScroll: true });
+    }, 50);
   };
 
   // Show the change at once, then save it. If saving fails, put the saved data back.
@@ -189,6 +293,7 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
       status: x.no_time ? 'no_time' : x.time !== null ? 'timed' : 'no_time',
       raw_time: x.time_seconds != null ? Number(x.time_seconds) : null,
       penalty_seconds: penaltySeconds(x, rules),
+      runoff_time: x.runoff_seconds != null ? Number(x.runoff_seconds) : null,
     }));
     const { error } = await supabase.from('scoring_class_results').upsert(
       { show_id: showId, sheet_key: sheetKey, results, completed_at: new Date().toISOString() },
@@ -251,17 +356,19 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
         </div>
       </div>
 
-      <ManualTiePanel groups={tied} order={manualOrder} onChange={saveManualOrder} disabled={locked} />
+      <ManualTiePanel groups={tied} order={manualOrder} onChange={saveManualOrder} disabled={locked}
+        runoff={{ values: runoffValues, onChange: (id, sec) => change(id, { runoff_seconds: sec }) }} />
 
       {placedList.length > 0 && (
         <div className="rounded-lg border-2 border-emerald-300 bg-emerald-50 px-3 py-2 dark:border-emerald-700 dark:bg-emerald-950/40">
           <h2 className="mb-1.5 text-sm font-semibold">Placings (fastest first)</h2>
           <ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
             {placedList.map((x) => (
-              <li key={x.id} className="flex items-baseline gap-1.5 whitespace-nowrap rounded bg-white px-2 py-1 text-xs shadow-sm dark:bg-emerald-900/30">
+              <li key={x.id} className="flex flex-wrap items-baseline gap-x-1.5 whitespace-nowrap rounded bg-white px-2 py-1 text-xs shadow-sm dark:bg-emerald-900/30">
                 <span className="text-sm font-bold">{ordinal(x.placing)}</span>
                 <span className="font-medium">#{x.back_number}</span>
                 <span className="ml-auto font-semibold">{formatTime(x.time)}</span>
+                {x.runoff_seconds != null && <span className="basis-full text-[10px] text-muted-foreground">runoff {formatTime(x.runoff_seconds)}</span>}
               </li>
             ))}
           </ol>
@@ -285,6 +392,8 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
               onPenalty={(pid, count) => setPenalty(x, pid, count)}
               onTime={(t) => change(x.id, { time_seconds: t })}
               onNoTime={() => change(x.id, x.no_time ? { no_time: false } : { no_time: true })}
+              onDone={(patch) => { change(x.id, { ...patch, is_done: true }); goToAddBox(); }}
+              onEdit={() => change(x.id, { is_done: false })}
               onRemove={() => remove(x.id)} />
           ))}
         </div>
