@@ -81,7 +81,8 @@ export function computeScore({ startingScore, maneuverScores = [], penalties = [
  * Steps: { type: 'penalties' } - the horse with the LOWER penalty total wins the tie.
  *        { type: 'maneuvers', order: [0, 4, 6] } - look at those maneuvers in that order
  *        (0 = first maneuver); the horse with the HIGHER score on the first one that differs
- *        wins. Only the maneuver score counts, never penalties. Horses that are still equal after every step share a placing (1, 1, 3).
+ *        wins. Only the maneuver score counts, never penalties.
+ *        { type: 'manual', order: ['id', ...] } - the judge's hand-set order; settles ties by position in the list. Horses that are still equal after every step share a placing (1, 1, 3).
  *
  * @param {Array<{ key:string, total:number, status?:string, penaltyTotal?:number }>} entries
  * @param {Array<{ type:string }>} [tiebreakSteps]
@@ -95,6 +96,11 @@ export function rankEntries(entries, tiebreakSteps = []) {
             if (step?.type === 'penalties') {
                 const d = (Number(a.penaltyTotal) || 0) - (Number(b.penaltyTotal) || 0);
                 if (d !== 0) return d;
+            } else if (step?.type === 'manual') {
+                // Hand-set order: lower position first. Horses not in the list stay tied.
+                const ia = (step.order || []).indexOf(a.key);
+                const ib = (step.order || []).indexOf(b.key);
+                if (ia >= 0 && ib >= 0 && ia !== ib) return ia - ib;
             } else if (step?.type === 'maneuvers') {
                 for (const i of step.order || []) {
                     const d = (Number(b.scores?.[i]) || 0) - (Number(a.scores?.[i]) || 0);

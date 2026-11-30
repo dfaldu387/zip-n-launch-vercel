@@ -38,7 +38,7 @@ const Box = ({ entry, place, selected, onSelect, disabled }) => {
  * "Live Scoring with Notes": no scores. The judge adds exhibitors, drags the boxes into
  * placing order, and can type notes on any exhibitor. The order is saved on every drop.
  */
-const ScoringNotesBoard = ({ showId, sheetKey }) => {
+const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [entries, setEntries] = useState([]);
@@ -48,6 +48,7 @@ const ScoringNotesBoard = ({ showId, sheetKey }) => {
   const [saving, setSaving] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [noteDraft, setNoteDraft] = useState('');
+  const [mDrafts, setMDrafts] = useState({});
   const [completedAt, setCompletedAt] = useState(null);
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [completing, setCompleting] = useState(false);
@@ -83,7 +84,7 @@ const ScoringNotesBoard = ({ showId, sheetKey }) => {
   }, [showId, sheetKey]);
 
   // The notes box follows whichever exhibitor is selected.
-  useEffect(() => { setNoteDraft(selected?.notes || ''); }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setNoteDraft(selected?.notes || ''); setMDrafts({ ...(selected?.maneuver_notes || {}) }); }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = async (e) => {
     e?.preventDefault();
@@ -140,6 +141,24 @@ const ScoringNotesBoard = ({ showId, sheetKey }) => {
     }
   };
 
+  // One note per maneuver, saved when the judge taps outside the box.
+  const saveManeuverNote = async (idx) => {
+    if (!selected) return;
+    const id = selected.id;
+    const key = String(idx);
+    const text = mDrafts[key] || '';
+    if (text === (selected.maneuver_notes?.[key] || '')) return;
+    const nextNotes = { ...(selected.maneuver_notes || {}) };
+    if (text.trim()) nextNotes[key] = text; else delete nextNotes[key];
+    setAll(entriesRef.current.map((x) => (x.id === id ? { ...x, maneuver_notes: nextNotes } : x)));
+    const { error } = await supabase.from('scoring_entries')
+      .update({ maneuver_notes: nextNotes, updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) {
+      toast({ title: 'Could not save the note', description: error.message, variant: 'destructive' });
+      await load();
+    }
+  };
+
   const remove = async () => {
     if (!selected) return;
     const { error } = await supabase.from('scoring_entries').delete().eq('id', selected.id);
@@ -152,6 +171,7 @@ const ScoringNotesBoard = ({ showId, sheetKey }) => {
     setCompleting(true);
     const results = ordered.map((x, i) => ({
       placing: i + 1, back_number: x.back_number, work_order: x.work_order, total: null, status: 'placed', notes: x.notes || '',
+      maneuver_notes: maneuvers.map((m, i) => ({ maneuver: m, note: x.maneuver_notes?.[String(i)] || '' })).filter((n) => n.note),
     }));
     const { error } = await supabase.from('scoring_class_results').upsert(
       { show_id: showId, sheet_key: sheetKey, results, completed_at: new Date().toISOString() },
@@ -239,7 +259,20 @@ const ScoringNotesBoard = ({ showId, sheetKey }) => {
                 <p className="mb-3 text-xs text-muted-foreground">
                   {ordinal(ordered.findIndex((x) => x.id === selected.id) + 1)} place · {workOrderLabel(selected.work_order)}
                 </p>
-                <label className="mb-1 block text-sm font-medium" htmlFor="exhibitor-notes">Notes</label>
+                {maneuvers.length > 0 && (
+                  <div className="mb-3 space-y-2">
+                    <p className="text-sm font-medium">Notes by maneuver</p>
+                    {maneuvers.map((m, i) => (
+                      <div key={`${m}-${i}`}>
+                        <label className="mb-0.5 block text-xs text-muted-foreground" htmlFor={`mnote-${i}`}>{i + 1}. {m}</label>
+                        <textarea id={`mnote-${i}`} rows={2} value={mDrafts[String(i)] || ''} disabled={locked}
+                          onChange={(e) => setMDrafts((d) => ({ ...d, [String(i)]: e.target.value }))} onBlur={() => saveManeuverNote(i)}
+                          className="w-full rounded-md border bg-background p-2 text-sm disabled:opacity-60" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <label className="mb-1 block text-sm font-medium" htmlFor="exhibitor-notes">{maneuvers.length > 0 ? 'General notes' : 'Notes'}</label>
                 <textarea id="exhibitor-notes" rows={6} value={noteDraft} disabled={locked}
                   onChange={(e) => setNoteDraft(e.target.value)} onBlur={saveNotes}
                   placeholder="Type notes about this exhibitor..."

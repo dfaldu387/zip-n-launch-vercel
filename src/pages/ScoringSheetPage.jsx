@@ -71,6 +71,9 @@ const ScoringSheetPage = () => {
   const effective = rules || DEFAULT_RULES;
   // The Final Maneuver (if the discipline has one) is always the last column on the sheet.
   const finalOn = !!(effective.final_maneuver?.enabled && effective.final_maneuver?.label);
+  // Live types have no pattern: the admin types the maneuvers in Scoring Manager.
+  const typedManeuvers = Array.isArray(effective.maneuver_names) ? effective.maneuver_names.filter(Boolean) : [];
+  const liveManeuvers = typedManeuvers.length > 0 ? typedManeuvers : LIVE_SAMPLE_MANEUVERS;
   const sheetManeuvers = finalOn ? [...SAMPLE_MANEUVERS, effective.final_maneuver.label] : SAMPLE_MANEUVERS;
 
   return (
@@ -118,16 +121,18 @@ const ScoringSheetPage = () => {
                   <ScoringHorseList showId={showId} sheetKey={sheet.key} rules={effective} maneuvers={sheetManeuvers} />
                 </>
               ) : sheetType === 'notes' ? (
-                <ScoringNotesBoard showId={showId} sheetKey={sheet.key} />
+                <ScoringNotesBoard showId={showId} sheetKey={sheet.key} maneuvers={typedManeuvers} />
               ) : sheetType === 'time' ? (
                 <ScoringTimeBoard showId={showId} sheetKey={sheet.key} rules={effective} />
               ) : sheetType === 'scores' ? (
                 <>
-                  <p className="mb-2 text-xs text-muted-foreground">
-                    The maneuver names are a sample list for now. They will come from the pattern.
-                  </p>
+                  {typedManeuvers.length === 0 && (
+                    <p className="mb-2 text-xs text-muted-foreground">
+                      No maneuvers are set for this class, so a sample list is shown. An admin can add them in Scoring Manager.
+                    </p>
+                  )}
                   <ScoringLiveBoard showId={showId} sheetKey={sheet.key} rules={effective}
-                    maneuvers={finalOn ? [...LIVE_SAMPLE_MANEUVERS, effective.final_maneuver.label] : LIVE_SAMPLE_MANEUVERS}
+                    maneuvers={finalOn ? [...liveManeuvers, effective.final_maneuver.label] : liveManeuvers}
                     finalScores={finalOn ? effective.final_maneuver.scores || [] : null} />
                 </>
               ) : (

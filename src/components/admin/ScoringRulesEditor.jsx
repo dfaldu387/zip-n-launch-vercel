@@ -30,8 +30,8 @@ const WIDE_PRESET_SCORES = [-3, -2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `p-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 // What gets compared to know whether there are unsaved changes.
-const snapshot = (startingScore, penalties, scores, final, sheetType, labels = {}) =>
-    JSON.stringify({ s: String(startingScore), p: penalties.map(p => [p.name, String(p.points), p.kind]), m: scores, f: [final.enabled, final.label, final.scores], t: sheetType, l: Object.keys(labels).sort().map(k => [k, labels[k]]) });
+const snapshot = (startingScore, penalties, scores, final, sheetType, labels = {}, names = []) =>
+    JSON.stringify({ s: String(startingScore), p: penalties.map(p => [p.name, String(p.points), p.kind]), m: scores, f: [final.enabled, final.label, final.scores], t: sheetType, l: Object.keys(labels).sort().map(k => [k, labels[k]]), n: names });
 
 // Keep only labels for scores that exist and are not blank. Keys are the score as text ("1.5").
 const cleanLabels = (labels, scores) => {
@@ -42,6 +42,8 @@ const cleanLabels = (labels, scores) => {
 const NAMED_PRESET = { scores: [-2, -1, 0, 1, 2], labels: { '2': 'Excellent', '1': 'Good', '0': 'Average', '-1': 'Below Average', '-2': 'Poor' } };
 
 export { SHEET_TYPES };
+
+const readNames = (list) => (Array.isArray(list) ? list.map(x => String(x || '').trim()).filter(Boolean) : []);
 
 const FINAL_PRESET_SCORES = [0, 1, 2, 3, 4, 5];
 const EMPTY_FINAL = { enabled: false, label: '', scores: [] };
@@ -138,6 +140,8 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
     const [newFinalScore, setNewFinalScore] = useState('');
     const [sheetType, setSheetType] = useState(DEFAULT_SHEET_TYPE);
     const [labels, setLabels] = useState({});
+    const [maneuverNames, setManeuverNames] = useState([]);
+    const [newManeuver, setNewManeuver] = useState('');
 
     // Fill the form from another discipline's rules. Not saved until Save is clicked.
     const applyCopied = (source) => {
@@ -145,6 +149,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
         setPenalties((source.penalties || []).map(x => ({ id: newId(), name: x.name || '', points: x.points ?? '', kind: x.kind || 'normal' })));
         setScores([...(source.maneuver_scores || [])].map(Number).sort((a, b) => a - b));
         setLabels({ ...(source.score_labels || {}) });
+        setManeuverNames(readNames(source.maneuver_names));
         setNewScore('');
         setFinalM(readFinal(source.final_maneuver));
         setNewFinalScore('');
@@ -168,10 +173,28 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
         setNewFinalScore('');
         const t = SHEET_TYPES[rules.sheet_type] ? rules.sheet_type : DEFAULT_SHEET_TYPE;
         setSheetType(t);
-        setSavedSnapshot(snapshot(s, p, m, f, t, l));
+        const n = readNames(rules.maneuver_names);
+        setManeuverNames(n);
+        setNewManeuver('');
+        setSavedSnapshot(snapshot(s, p, m, f, t, l, n));
     }, [rules]);
 
     const isTime = sheetType === 'time';
+    const hasOwnManeuvers = sheetType === 'notes' || sheetType === 'scores';
+
+    const addManeuver = () => {
+        const name = newManeuver.trim();
+        if (!name) return;
+        setManeuverNames(list => (list.some(x => x.toLowerCase() === name.toLowerCase()) ? list : [...list, name]));
+        setNewManeuver('');
+    };
+    const moveManeuver = (i, dir) => setManeuverNames(list => {
+        const j = i + dir;
+        if (j < 0 || j >= list.length) return list;
+        const next = [...list];
+        [next[i], next[j]] = [next[j], next[i]];
+        return next;
+    });
 
     // Picking "by Time": start at 0.00. Penalty kinds are never changed here, so switching back
     // to another type loses nothing. The time screen only uses "normal" penalties (seconds).
@@ -180,7 +203,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
         if (key === 'time' && String(startingScore) === '70') setStartingScore('0');
     };
 
-    const isDirty = useMemo(() => snapshot(startingScore, penalties, scores, finalM, sheetType, cleanLabels(labels, scores)) !== savedSnapshot, [startingScore, penalties, scores, finalM, sheetType, labels, savedSnapshot]);
+    const isDirty = useMemo(() => snapshot(startingScore, penalties, scores, finalM, sheetType, cleanLabels(labels, scores), maneuverNames) !== savedSnapshot, [startingScore, penalties, scores, finalM, sheetType, labels, maneuverNames, savedSnapshot]);
 
     const addFinalScore = (value) => {
         const n = Number(value);
@@ -234,6 +257,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
                 penalties: cleanPenalties,
                 maneuver_scores: scores,
                 score_labels: cleanLabels(labels, scores),
+                maneuver_names: readNames(maneuverNames),
                 final_maneuver: finalM.enabled && !isTime ? { enabled: true, label: finalM.label.trim(), scores: finalM.scores } : null,
                 updated_at: new Date().toISOString(),
             }, { onConflict: 'discipline_id' })
@@ -331,6 +355,38 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
                     </div>
                 )}
             </section>
+
+            {/* Maneuvers to judge: only for the live types, which have no pattern */}
+            {hasOwnManeuvers && <section className="space-y-3">
+                <div>
+                    <h3 className="text-base font-semibold">Maneuvers to judge</h3>
+                    <p className="text-sm text-muted-foreground">
+                        These classes have no pattern, so type the maneuvers the judge will score or take notes on, in order. For example Walk Left, Jog Left, Walk Right. They appear on the score sheet.
+                    </p>
+                </div>
+                {maneuverNames.length === 0 ? (
+                    <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">No maneuvers yet.</p>
+                ) : (
+                    <div className="space-y-1.5">
+                        {maneuverNames.map((name, i) => (
+                            <div key={i} className="flex items-center gap-2">
+                                <span className="w-6 shrink-0 text-right text-sm text-muted-foreground">{i + 1}.</span>
+                                <Input value={name} onChange={e => setManeuverNames(list => list.map((x, k) => (k === i ? e.target.value : x)))} />
+                                <Button variant="ghost" size="sm" disabled={i === 0} onClick={() => moveManeuver(i, -1)} aria-label="Move up">&uarr;</Button>
+                                <Button variant="ghost" size="sm" disabled={i === maneuverNames.length - 1} onClick={() => moveManeuver(i, 1)} aria-label="Move down">&darr;</Button>
+                                <Button variant="ghost" size="icon" className="text-destructive" aria-label={`Remove ${name}`}
+                                    onClick={() => setManeuverNames(list => list.filter((_, k) => k !== i))}><Trash2 className="h-4 w-4" /></Button>
+                            </div>
+                        ))}
+                    </div>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                    <Input placeholder="e.g. Walk Left" className="w-56" maxLength={40}
+                        value={newManeuver} onChange={e => setNewManeuver(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addManeuver(); } }} />
+                    <Button variant="outline" size="sm" onClick={addManeuver}><PlusCircle className="mr-1.5 h-4 w-4" />Add maneuver</Button>
+                </div>
+            </section>}
 
             {/* Maneuver scores (not used by "by Time") */}
             {!isTime && <section className="space-y-3">

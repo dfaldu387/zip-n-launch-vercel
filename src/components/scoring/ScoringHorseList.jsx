@@ -5,6 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
+import { tieGroups, manualStep } from '@/lib/manualTies';
+import ManualTiePanel from '@/components/scoring/ManualTiePanel';
+import { useManualOrder } from '@/components/scoring/useManualOrder';
 import { nextWorkOrder, cleanBackNumber, buildPlacings, formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import ScoringHorseCard from '@/components/scoring/ScoringHorseCard';
@@ -49,10 +52,13 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers }) => {
   // The two tiebreakers are locked: 1) overall penalty score (lower wins), 2) maneuver scores.
   // Only the maneuver order can be changed.
   const [savedOrder, setSavedOrder] = useState([]);
-  const tiebreak = useMemo(
+  const baseTiebreak = useMemo(
     () => [{ type: 'penalties' }, { type: 'maneuvers', order: savedOrder }],
     [savedOrder],
   );
+  // Last resort: the judge's hand-set order for horses that are still tied.
+  const [manualOrder, saveManualOrder] = useManualOrder(showId, sheetKey);
+  const tiebreak = useMemo(() => [...baseTiebreak, manualStep(manualOrder)], [baseTiebreak, manualOrder]);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -93,6 +99,15 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers }) => {
   const toggleTbLock = () => saveTiebreakSettings(savedOrder, !tbLocked);
   const maneuverOrder = savedOrder;
   const hasManeuvers = true;
+
+  const tied = useMemo(
+    () => tieGroups(
+      buildPlacings(entries, rules.starting_score, maneuvers.length, baseTiebreak).ranked,
+      manualOrder,
+      (x) => ({ id: x.id, label: `#${x.backNumber}` }),
+    ),
+    [entries, rules.starting_score, maneuvers.length, baseTiebreak, manualOrder],
+  );
 
   const placings = useMemo(
     () => buildPlacings(entries, rules.starting_score, maneuvers.length, tiebreak),
@@ -239,9 +254,12 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers }) => {
                   <button
                     key={`${m}-${i}`}
                     type="button"
-                    onClick={() => setManeuverOrder(on ? maneuverOrder.filter((x) => x !== i) : [...maneuverOrder, i])}
-                    disabled={tbLocked}
-                    className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-70 ${on ?'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
+                    onClick={() => {
+                      if (tbLocked) { toast({ title: 'The tiebreaker is locked', description: 'Click Unlock (top right of this box) to change the order.' }); return; }
+                      setManeuverOrder(on ? maneuverOrder.filter((x) => x !== i) : [...maneuverOrder, i]);
+                    }}
+                    aria-disabled={tbLocked}
+                    className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs ${tbLocked ? 'cursor-not-allowed opacity-70' : ''} ${on ?'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
                     title={on ? 'Click to take out of the order' : 'Click to add to the order'}
                   >
                     {on && (
@@ -257,10 +275,12 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers }) => {
                 <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setManeuverOrder([])}>Clear order</Button>
               )}
             </div>
-            {maneuverOrder.length === 0 && <p className="mt-1 text-xs text-amber-700">No maneuver order chosen yet, so this tiebreaker does nothing.</p>}
+            {maneuverOrder.length === 0 && <p className="mt-1 text-xs text-amber-700">No maneuver order chosen yet, so this tiebreaker does nothing.{tbLocked ? ' It is locked: click Unlock to choose.' : ''}</p>}
           </div>
         )}
       </div>
+
+      <ManualTiePanel groups={tied} order={manualOrder} onChange={saveManualOrder} disabled={!!completedAt} />
 
       <div className="mb-3 rounded-lg border p-4">
         <h2 className="mb-3 font-medium">Horses in this class ({entries.length})</h2>

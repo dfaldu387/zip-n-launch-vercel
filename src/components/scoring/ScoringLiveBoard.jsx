@@ -5,6 +5,9 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
 import { nextWorkOrder, cleanBackNumber, formatScore, buildPlacings, setManeuverScore, addPenalty, removePenaltyOnce, sortPenaltyRules, penaltyMenuLabel, penaltyChipText } from '@/lib/scoringSheetInfo';
+import { tieGroups, manualStep } from '@/lib/manualTies';
+import ManualTiePanel from '@/components/scoring/ManualTiePanel';
+import { useManualOrder } from '@/components/scoring/useManualOrder';
 import { maneuverProgress, completedManeuvers, orderTiles, groupTiles, byWorkOrder, scorecardOf, splitManeuver, maneuverLabel } from '@/lib/scoringLive';
 import { useNavigate } from 'react-router-dom';
 import { ordinal } from '@/lib/scoreMath';
@@ -55,9 +58,18 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
 
   const progress = useMemo(() => maneuverProgress(entries, count), [entries, count]);
   const completed = useMemo(() => completedManeuvers(entries, count), [entries, count]);
+  const [manualOrder, saveManualOrder] = useManualOrder(showId, sheetKey);
   const tiles = useMemo(
-    () => orderTiles(entries, Number(rules?.starting_score) || 0, count, selectedManeuver),
-    [entries, rules, count, selectedManeuver],
+    () => orderTiles(entries, Number(rules?.starting_score) || 0, count, selectedManeuver, [manualStep(manualOrder)]),
+    [entries, rules, count, selectedManeuver, manualOrder],
+  );
+  const tied = useMemo(
+    () => tieGroups(
+      buildPlacings(entries, Number(rules?.starting_score) || 0, count, []).ranked,
+      manualOrder,
+      (x) => ({ id: x.id, label: `#${x.backNumber}` }),
+    ),
+    [entries, rules, count, manualOrder],
   );
   const groups = useMemo(
     () => (liveRanking ? groupTiles(tiles) : groupTiles(byWorkOrder(tiles), undefined, 'Exhibitors')),
@@ -126,7 +138,7 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
   // Save the placings as they are now, then go back to the class list.
   const completeClass = async () => {
     setCompleting(true);
-    const { ranked } = buildPlacings(entriesRef.current, Number(rules?.starting_score) || 0, count, []);
+    const { ranked } = buildPlacings(entriesRef.current, Number(rules?.starting_score) || 0, count, [manualStep(manualOrder)]);
     const results = ranked.map((x) => ({
       placing: x.placing, back_number: x.backNumber, work_order: x.workOrder, total: x.total, status: x.status,
     }));
@@ -324,6 +336,8 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
           )}
         </div>
       </div>
+
+      <ManualTiePanel groups={tied} order={manualOrder} onChange={saveManualOrder} disabled={!!completedAt} />
 
       {/* Maneuver selection */}
       <div className="rounded-lg border p-4">
@@ -591,6 +605,19 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
                 </thead>
                 <tbody>
                   <tr>
+                    <td className={`${cell} text-left font-medium`}>Penalty</td>
+                    {sc.penaltyByManeuver.map((v, i) => (
+                      <td key={i} className={`${cell} bg-red-50/40 dark:bg-red-950/10`}>
+                        {v > 0 && <span className="block pb-0.5 font-semibold text-red-600">-{num(v)}</span>}
+                        <select value="" onChange={(e) => { const r = penaltyRules.find((x) => String(x.id ?? x.name) === e.target.value); if (r) applyPenalty(selected, r, i); }}
+                          className="h-7 w-full min-w-[3.5rem] rounded border bg-background px-1 text-center text-[11px] text-muted-foreground">
+                          <option value="">+ Add</option>
+                          {penaltyRules.map((r) => <option key={String(r.id ?? r.name)} value={String(r.id ?? r.name)}>{penaltyChipText(r)}</option>)}
+                        </select>
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
                     <td className={`${cell} text-left font-medium`}>Score</td>
                     {sc.scores.map((v, i) => {
                       const opts = [...(finalScores && i === count - 1 ? finalScores : rules?.maneuver_scores || [])].map(Number).filter((n) => !Number.isNaN(n)).sort((a, b) => b - a);
@@ -600,24 +627,11 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
                             onChange={(e) => (e.target.value === '' ? clearScore(selected, i) : applyScore(selected, Number(e.target.value), i))}
                             className={`h-8 w-full min-w-[3.5rem] rounded border bg-background px-1 text-center text-xs font-semibold ${v === null ? 'text-muted-foreground' : scoreColor(v)}`}>
                             <option value="">+ Add</option>
-                            {opts.map((o) => <option key={o} value={String(o)}>{o > 0 ? '+' : ''}{formatScore(o) || 0}{nameOf(o, !!finalScores && i === count - 1) ? ` ${nameOf(o, !!finalScores && i === count - 1)}` : ''}</option>)}
+                            {opts.map((o) => <option key={o} value={String(o)}>{o > 0 ? '+' : ''}{formatScore(o) || 0}</option>)}
                           </select>
                         </td>
                       );
                     })}
-                  </tr>
-                  <tr>
-                    <td className={`${cell} text-left font-medium`}>Penalty</td>
-                    {sc.penaltyByManeuver.map((v, i) => (
-                      <td key={i} className={`${cell} bg-red-50/40 dark:bg-red-950/10`}>
-                        {v > 0 && <span className="block pb-0.5 font-semibold text-red-600">-{num(v)}</span>}
-                        <select value="" onChange={(e) => { const r = penaltyRules.find((x) => String(x.id ?? x.name) === e.target.value); if (r) applyPenalty(selected, r, i); }}
-                          className="h-7 w-full min-w-[3.5rem] rounded border bg-background px-1 text-center text-[11px] text-muted-foreground">
-                          <option value="">+ Add</option>
-                          {penaltyRules.map((r) => <option key={String(r.id ?? r.name)} value={String(r.id ?? r.name)}>{penaltyMenuLabel(r)}</option>)}
-                        </select>
-                      </td>
-                    ))}
                   </tr>
                   <tr>
                     <td className={`${cell} text-left font-medium`}>Running</td>

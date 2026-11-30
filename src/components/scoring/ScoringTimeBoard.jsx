@@ -8,6 +8,9 @@ import { supabase } from '@/lib/supabaseClient';
 import { nextWorkOrder, cleanBackNumber, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { parseTime, formatTime, rankByTime, penaltySeconds } from '@/lib/scoringTime';
+import { tieGroups } from '@/lib/manualTies';
+import ManualTiePanel from '@/components/scoring/ManualTiePanel';
+import { useManualOrder } from '@/components/scoring/useManualOrder';
 
 // One horse: type its time, add penalties (seconds), or mark "DQ / No time".
 // The time is saved when you leave the box or press Enter.
@@ -102,7 +105,12 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
   const addInputRef = useRef(null);
 
   const setAll = useCallback((next) => { entriesRef.current = next; setEntries(next); }, []);
-  const ranking = useMemo(() => rankByTime(entries, rules), [entries, rules]);
+  const [manualOrder, saveManualOrder] = useManualOrder(showId, sheetKey);
+  const ranking = useMemo(() => rankByTime(entries, rules, manualOrder), [entries, rules, manualOrder]);
+  const tied = useMemo(
+    () => tieGroups(rankByTime(entries, rules, []).ranked, manualOrder, (x) => ({ id: x.id, label: `#${x.back_number}` })),
+    [entries, rules, manualOrder],
+  );
   const placingOf = (id) => ranking.ranked.find((x) => x.id === id)?.placing ?? null;
   const finalOf = (id) => ranking.ranked.find((x) => x.id === id)?.time ?? null;
   const setPenalty = (entry, penaltyId, count) => {
@@ -242,6 +250,8 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
           )}
         </div>
       </div>
+
+      <ManualTiePanel groups={tied} order={manualOrder} onChange={saveManualOrder} disabled={locked} />
 
       {placedList.length > 0 && (
         <div className="rounded-lg border-2 border-emerald-300 bg-emerald-50 px-3 py-2 dark:border-emerald-700 dark:bg-emerald-950/40">

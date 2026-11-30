@@ -33,17 +33,21 @@ export const finalTime = (entry, rules) => {
 // Ranks the horses by time. Equal times share a placing (1, 1, 3). Horses with no time typed yet, or
 // marked "No time", get placing null. Returns { ranked, waiting, noTime }.
 //   ranked: timed horses first (fastest first), then horses with no time yet, then "No time" horses.
-export const rankByTime = (entries, rules) => {
+export const rankByTime = (entries, rules, manualOrder = []) => {
   const list = entries || [];
+  // Hand-set order for equal times: lower position first; horses not in the list stay tied.
+  const pos = (e) => { const i = manualOrder.indexOf(e.id); return i < 0 ? Infinity : i; };
   const timed = list
     .filter((e) => !e.no_time && parseTime(e.time_seconds) !== null)
     .map((e) => ({ ...e, time: finalTime(e, rules) }))
-    .sort((a, b) => a.time - b.time || (Number(a.work_order) || 0) - (Number(b.work_order) || 0));
+    .sort((a, b) => a.time - b.time || (pos(a) === pos(b) ? 0 : pos(a) < pos(b) ? -1 : 1) || (Number(a.work_order) || 0) - (Number(b.work_order) || 0));
   let lastTime = null;
+  let lastPos = null;
   let lastPlace = 0;
   const placed = timed.map((e, i) => {
-    const placing = e.time === lastTime ? lastPlace : i + 1;
+    const placing = e.time === lastTime && pos(e) === lastPos ? lastPlace : i + 1;
     lastTime = e.time;
+    lastPos = pos(e);
     lastPlace = placing;
     return { ...e, placing };
   });
