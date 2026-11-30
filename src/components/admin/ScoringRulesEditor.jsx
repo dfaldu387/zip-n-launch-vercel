@@ -31,7 +31,7 @@ const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto
 
 // What gets compared to know whether there are unsaved changes.
 const snapshot = (startingScore, penalties, scores, final, sheetType, labels = {}, names = []) =>
-    JSON.stringify({ s: String(startingScore), p: penalties.map(p => [p.name, String(p.points), p.kind]), m: scores, f: [final.enabled, final.label, final.scores], t: sheetType, l: Object.keys(labels).sort().map(k => [k, labels[k]]), n: names });
+    JSON.stringify({ s: String(startingScore), p: penalties.map(p => [p.name, String(p.points), p.kind]), m: scores, f: [final.enabled, final.label, final.scores], t: sheetType, l: Object.keys(labels).sort().map(k => [k, labels[k]]), n: names.map(m => [m.name, m.on]) });
 
 // Keep only labels for scores that exist and are not blank. Keys are the score as text ("1.5").
 const cleanLabels = (labels, scores) => {
@@ -44,6 +44,11 @@ const NAMED_PRESET = { scores: [-2, -1, 0, 1, 2], labels: { '2': 'Excellent', '1
 export { SHEET_TYPES };
 
 const readNames = (list) => (Array.isArray(list) ? list.map(x => String(x || '').trim()).filter(Boolean) : []);
+// Maneuvers as {name, on}. "off" ones are kept in the list but not judged (scoring_rules.maneuver_off).
+const readManeuvers = (names, off) => {
+    const offSet = new Set(readNames(off).map(x => x.toLowerCase()));
+    return readNames(names).map(name => ({ name, on: !offSet.has(name.toLowerCase()) }));
+};
 
 const FINAL_PRESET_SCORES = [0, 1, 2, 3, 4, 5];
 const EMPTY_FINAL = { enabled: false, label: '', scores: [] };
@@ -142,6 +147,8 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
     const [labels, setLabels] = useState({});
     const [maneuverNames, setManeuverNames] = useState([]);
     const [newManeuver, setNewManeuver] = useState('');
+    const [warnClasses, setWarnClasses] = useState(0);
+    const [savedManeuvers, setSavedManeuvers] = useState('[]');
 
     // Fill the form from another discipline's rules. Not saved until Save is clicked.
     const applyCopied = (source) => {
@@ -149,7 +156,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
         setPenalties((source.penalties || []).map(x => ({ id: newId(), name: x.name || '', points: x.points ?? '', kind: x.kind || 'normal' })));
         setScores([...(source.maneuver_scores || [])].map(Number).sort((a, b) => a - b));
         setLabels({ ...(source.score_labels || {}) });
-        setManeuverNames(readNames(source.maneuver_names));
+        setManeuverNames(readManeuvers(source.maneuver_names, source.maneuver_off));
         setNewScore('');
         setFinalM(readFinal(source.final_maneuver));
         setNewFinalScore('');
@@ -173,9 +180,10 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
         setNewFinalScore('');
         const t = SHEET_TYPES[rules.sheet_type] ? rules.sheet_type : DEFAULT_SHEET_TYPE;
         setSheetType(t);
-        const n = readNames(rules.maneuver_names);
+        const n = readManeuvers(rules.maneuver_names, rules.maneuver_off);
         setManeuverNames(n);
         setNewManeuver('');
+        setSavedManeuvers(JSON.stringify(n.map(m => [m.name, m.on])));
         setSavedSnapshot(snapshot(s, p, m, f, t, l, n));
     }, [rules]);
 
@@ -185,7 +193,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
     const addManeuver = () => {
         const name = newManeuver.trim();
         if (!name) return;
-        setManeuverNames(list => (list.some(x => x.toLowerCase() === name.toLowerCase()) ? list : [...list, name]));
+        setManeuverNames(list => (list.some(x => x.name.toLowerCase() === name.toLowerCase()) ? list : [...list, { name, on: true }]));
         setNewManeuver('');
     };
     const moveManeuver = (i, dir) => setManeuverNames(list => {
@@ -222,7 +230,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
         setNewScore('');
     };
 
-    const handleSave = async () => {
+    const handleSave = async (skipWarning = false) => {
         const start = Number(startingScore);
         if (startingScore === '' || !Number.isFinite(start)) {
             toast({ title: isTime ? 'Starting time needed' : 'Starting score needed', description: isTime ? 'Enter a number, normally 0.' : 'Enter a number, for example 70.', variant: 'destructive' });
@@ -246,6 +254,24 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
             points: p.kind === 'normal' ? Number(p.points) : 0,
         }));
 
+        // Scores and notes are saved by maneuver position. If horses are already scored in a class
+        // of this discipline, changing the list can move their scores onto the wrong maneuver.
+        if (!skipWarning && hasOwnManeuvers && JSON.stringify(maneuverNames.map(m => [m.name, m.on])) !== savedManeuvers) {
+            try {
+                const [{ data: disc }, { data: assoc }] = await Promise.all([
+                    supabase.from('disciplines').select('name').eq('id', disciplineId).maybeSingle(),
+                    associationId ? supabase.from('associations').select('abbreviation').eq('id', associationId).maybeSingle() : Promise.resolve({ data: null }),
+                ]);
+                if (disc?.name) {
+                    const esc = (t) => String(t).replace(/[\\%_]/g, (c) => '\\' + c);
+                    const { data: used } = await supabase.from('scoring_entries').select('sheet_key')
+                        .like('sheet_key', `${esc(assoc?.abbreviation || '')}-${esc(disc.name.trim())}-%`).limit(500);
+                    const classes = new Set((used || []).map(x => x.sheet_key)).size;
+                    if (classes > 0) { setWarnClasses(classes); return; }
+                }
+            } catch (e) { /* the check is only a safety net; never block saving on it */ }
+        }
+
         setIsSaving(true);
         const { data, error } = await supabase
             .from('scoring_rules')
@@ -257,7 +283,8 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
                 penalties: cleanPenalties,
                 maneuver_scores: scores,
                 score_labels: cleanLabels(labels, scores),
-                maneuver_names: readNames(maneuverNames),
+                maneuver_names: readNames(maneuverNames.map(m => m.name)),
+                maneuver_off: readNames(maneuverNames.filter(m => !m.on).map(m => m.name)),
                 final_maneuver: finalM.enabled && !isTime ? { enabled: true, label: finalM.label.trim(), scores: finalM.scores } : null,
                 updated_at: new Date().toISOString(),
             }, { onConflict: 'discipline_id' })
@@ -291,6 +318,11 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
                 {sheetType === 'scores' && (
                     <p className="rounded-md border border-dashed bg-muted/40 p-3 text-sm text-muted-foreground">
                         The Scoring Portal opens the {SHEET_TYPES[sheetType].label} screen for this class. It uses the starting score, penalties and maneuver scores below.
+                    </p>
+                )}
+                {sheetType === 'general' && (
+                    <p className="rounded-md border border-dashed bg-muted/40 p-3 text-sm text-muted-foreground">
+                        General Score Sheet classes take their maneuvers from the class pattern in the Pattern Book. Only the Live Scoring types use the maneuver list below.
                     </p>
                 )}
                 {sheetType === 'notes' && (
@@ -361,17 +393,22 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
                 <div>
                     <h3 className="text-base font-semibold">Maneuvers to judge</h3>
                     <p className="text-sm text-muted-foreground">
-                        These classes have no pattern, so type the maneuvers the judge will score or take notes on, in order. For example Walk Left, Jog Left, Walk Right. They appear on the score sheet.
+                        These classes have no pattern, so type the maneuvers the judge will score or take notes on, in order. For example Walk Left, Jog Left, Walk Right. They appear on the score sheet. Use the switch to turn a maneuver off when a class does not need it (for example Lope in a Walk-Trot class).
                     </p>
                 </div>
                 {maneuverNames.length === 0 ? (
                     <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">No maneuvers yet.</p>
                 ) : (
                     <div className="space-y-1.5">
-                        {maneuverNames.map((name, i) => (
+                        {maneuverNames.map(({ name, on }, i) => (
                             <div key={i} className="flex items-center gap-2">
                                 <span className="w-6 shrink-0 text-right text-sm text-muted-foreground">{i + 1}.</span>
-                                <Input value={name} onChange={e => setManeuverNames(list => list.map((x, k) => (k === i ? e.target.value : x)))} />
+                                <button type="button" role="switch" aria-checked={on} title={on ? 'On: the judge scores this maneuver. Click to turn off.' : 'Off: hidden from the judge. Click to turn on.'}
+                                    onClick={() => setManeuverNames(list => list.map((x, k) => (k === i ? { ...x, on: !x.on } : x)))}
+                                    className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? 'bg-primary' : 'bg-muted-foreground/30'}`}>
+                                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+                                </button>
+                                <Input className={on ? '' : 'text-muted-foreground line-through'} value={name} onChange={e => setManeuverNames(list => list.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)))} />
                                 <Button variant="ghost" size="sm" disabled={i === 0} onClick={() => moveManeuver(i, -1)} aria-label="Move up">&uarr;</Button>
                                 <Button variant="ghost" size="sm" disabled={i === maneuverNames.length - 1} onClick={() => moveManeuver(i, 1)} aria-label="Move down">&darr;</Button>
                                 <Button variant="ghost" size="icon" className="text-destructive" aria-label={`Remove ${name}`}
@@ -473,12 +510,27 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
 
             {/* Save */}
             <div className="flex items-center gap-3 border-t pt-4">
-                <Button onClick={handleSave} disabled={isSaving || !isDirty}>
+                <Button onClick={() => handleSave()} disabled={isSaving || !isDirty}>
                     {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}Save
                 </Button>
                 <Button variant="outline" onClick={() => setCopyOpen(true)}><Copy className="mr-2 h-4 w-4" />Copy from another discipline</Button>
                 {isDirty && <span className="text-sm text-amber-600">Unsaved changes</span>}
             </div>
+            <Dialog open={warnClasses > 0} onOpenChange={(o) => { if (!o) setWarnClasses(0); }}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Horses are already in this discipline</DialogTitle>
+                        <DialogDescription>
+                            {warnClasses} {warnClasses === 1 ? 'class' : 'classes'} of this discipline already {warnClasses === 1 ? 'has' : 'have'} horses in the Scoring Portal.
+                            Changing, removing, reordering or switching off maneuvers can move their existing scores and notes onto the wrong maneuver.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="flex justify-end gap-2 pt-2">
+                        <Button variant="outline" onClick={() => setWarnClasses(0)}>Cancel</Button>
+                        <Button variant="destructive" onClick={() => { setWarnClasses(0); handleSave(true); }}>Save anyway</Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
             <CopyRulesDialog open={copyOpen} onOpenChange={setCopyOpen} currentDisciplineId={disciplineId} onPick={applyCopied} />
         </div>
     );

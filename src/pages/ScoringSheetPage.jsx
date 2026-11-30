@@ -9,6 +9,7 @@ import ScoringHorseList from '@/components/scoring/ScoringHorseList';
 import ScoringNotesBoard from '@/components/scoring/ScoringNotesBoard';
 import ScoringTimeBoard from '@/components/scoring/ScoringTimeBoard';
 import ScoringLiveBoard from '@/components/scoring/ScoringLiveBoard';
+import ScoringClassManeuvers from '@/components/scoring/ScoringClassManeuvers';
 import ScoringTypeComingSoon from '@/components/scoring/ScoringTypeComingSoon';
 import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
 import { LIVE_SAMPLE_MANEUVERS } from '@/lib/scoringLive';
@@ -26,6 +27,9 @@ const ScoringSheetPage = () => {
   const { isLoading, show, rows } = useShowScoringClasses(showId);
   const [rules, setRules] = useState(null);
   const [rulesLoading, setRulesLoading] = useState(false);
+  // Per-class maneuver override (null = follow the discipline) and whether scoring has started.
+  const [classOff, setClassOff] = useState(null);
+  const [hasEntries, setHasEntries] = useState(false);
 
   const sheet = useMemo(() => rows.find((r) => r.key === params.get('key')) || null, [rows, params]);
   const back = () => navigate(`/horse-show-manager/scoring-portal/${showId}`);
@@ -65,6 +69,21 @@ const ScoringSheetPage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheet?.key, sheet?.disciplineId, sheet?.associationId, sheet?.disciplineName]);
 
+  useEffect(() => {
+    if (!sheet?.key) { setClassOff(null); setHasEntries(false); return undefined; }
+    let cancelled = false;
+    (async () => {
+      const [{ data: st }, { count }] = await Promise.all([
+        supabase.from('scoring_class_settings').select('maneuver_off').eq('show_id', String(showId)).eq('sheet_key', sheet.key).maybeSingle(),
+        supabase.from('scoring_entries').select('id', { count: 'exact', head: true }).eq('show_id', String(showId)).eq('sheet_key', sheet.key),
+      ]);
+      if (cancelled) return;
+      setClassOff(Array.isArray(st?.maneuver_off) ? st.maneuver_off : null);
+      setHasEntries((count || 0) > 0);
+    })();
+    return () => { cancelled = true; };
+  }, [showId, sheet?.key]);
+
   // Which kind of score sheet this class uses (set in Scoring Manager). No rules = General.
   const sheetType = SHEET_TYPES[rules?.sheet_type] ? rules.sheet_type : 'general';
   const usingDefaults = !rulesLoading && !rules;
@@ -72,7 +91,15 @@ const ScoringSheetPage = () => {
   // The Final Maneuver (if the discipline has one) is always the last column on the sheet.
   const finalOn = !!(effective.final_maneuver?.enabled && effective.final_maneuver?.label);
   // Live types have no pattern: the admin types the maneuvers in Scoring Manager.
-  const typedManeuvers = Array.isArray(effective.maneuver_names) ? effective.maneuver_names.filter(Boolean) : [];
+  const allManeuverNames = Array.isArray(effective.maneuver_names) ? effective.maneuver_names.filter(Boolean) : [];
+  const disciplineOff = Array.isArray(effective.maneuver_off) ? effective.maneuver_off : [];
+  const currentOff = classOff ?? disciplineOff;
+  const offManeuvers = new Set(currentOff.map((x) => String(x).toLowerCase()));
+  const typedManeuvers = allManeuverNames.filter((x) => !offManeuvers.has(String(x).toLowerCase()));
+  const classManeuverPanel = allManeuverNames.length > 0 && (sheetType === 'notes' || sheetType === 'scores') ? (
+    <ScoringClassManeuvers showId={showId} sheetKey={sheet?.key} allNames={allManeuverNames} offNames={currentOff}
+      isOverride={classOff !== null} locked={hasEntries} onChanged={setClassOff} />
+  ) : null;
   const liveManeuvers = typedManeuvers.length > 0 ? typedManeuvers : LIVE_SAMPLE_MANEUVERS;
   const sheetManeuvers = finalOn ? [...SAMPLE_MANEUVERS, effective.final_maneuver.label] : SAMPLE_MANEUVERS;
 
@@ -121,11 +148,15 @@ const ScoringSheetPage = () => {
                   <ScoringHorseList showId={showId} sheetKey={sheet.key} rules={effective} maneuvers={sheetManeuvers} />
                 </>
               ) : sheetType === 'notes' ? (
-                <ScoringNotesBoard showId={showId} sheetKey={sheet.key} maneuvers={typedManeuvers} />
+                <>
+                  {classManeuverPanel}
+                  <ScoringNotesBoard showId={showId} sheetKey={sheet.key} maneuvers={typedManeuvers} />
+                </>
               ) : sheetType === 'time' ? (
                 <ScoringTimeBoard showId={showId} sheetKey={sheet.key} rules={effective} />
               ) : sheetType === 'scores' ? (
                 <>
+                  {classManeuverPanel}
                   {typedManeuvers.length === 0 && (
                     <p className="mb-2 text-xs text-muted-foreground">
                       No maneuvers are set for this class, so a sample list is shown. An admin can add them in Scoring Manager.
