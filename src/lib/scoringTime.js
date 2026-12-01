@@ -34,13 +34,29 @@ export const finalTime = (entry, rules) => {
 // marked "No time", get placing null. Returns { ranked, waiting, noTime }.
 //   ranked: timed horses first (fastest first), then horses with no time yet, then "No time" horses.
 // Runoff (second ride): only used to break a tie on the first-run time. No runoff time = still tied.
-export const runoffOf = (e) => parseTime(e?.runoff_seconds) ?? Infinity;
+// Runoff (second ride) = typed runoff time + runoff penalties. Runoff penalty counts are kept in the same
+// time_penalties object under the key "ro_<penaltyId>", and "ro_done" = 1 when the judge pressed Done.
+export const runoffPenaltySeconds = (entry, rules) => {
+  const counts = entry?.time_penalties || {};
+  return (rules?.penalties || []).reduce((sum, p) => {
+    if (p.kind && p.kind !== 'normal') return sum;
+    return sum + (Number(counts[`ro_${p.id}`]) || 0) * (Number(p.points) || 0);
+  }, 0);
+};
+export const runoffTotal = (e, rules) => {
+  const t = parseTime(e?.runoff_seconds);
+  return t === null ? null : Math.round((t + runoffPenaltySeconds(e, rules)) * 1000) / 1000;
+};
+// "tb_manual" = 1: the judge pressed "Tie broken" after setting the order by hand.
+export const tieBrokenByHand = (e) => Number(e?.time_penalties?.tb_manual) === 1;
+export const runoffDone = (e) => Number(e?.time_penalties?.ro_done) === 1;
+export const runoffOf = (e, rules) => runoffTotal(e, rules) ?? Infinity;
 
 export const rankByTime = (entries, rules, manualOrder = [], { useRunoff = true } = {}) => {
   const list = entries || [];
   // Hand-set order for equal times: lower position first; horses not in the list stay tied.
   const pos = (e) => { const i = manualOrder.indexOf(e.id); return i < 0 ? Infinity : i; };
-  const ro = (e) => (useRunoff ? runoffOf(e) : Infinity);
+  const ro = (e) => (useRunoff ? runoffOf(e, rules) : Infinity);
   const timed = list
     .filter((e) => !e.no_time && parseTime(e.time_seconds) !== null)
     .map((e) => ({ ...e, time: finalTime(e, rules) }))

@@ -7,7 +7,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
 import { nextWorkOrder, cleanBackNumber, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
-import { parseTime, formatTime, rankByTime, penaltySeconds, runoffOf } from '@/lib/scoringTime';
+import { parseTime, formatTime, rankByTime, penaltySeconds, runoffOf, runoffTotal, runoffPenaltySeconds, runoffDone, tieBrokenByHand } from '@/lib/scoringTime';
 import { tieGroups } from '@/lib/manualTies';
 import ManualTiePanel from '@/components/scoring/ManualTiePanel';
 import { useManualOrder } from '@/components/scoring/useManualOrder';
@@ -46,9 +46,81 @@ const Stopwatch = ({ onRecord }) => {
   );
 };
 
+// Runoff (second ride) inside the exhibitor's card: same timer and penalties as the first run, then Done.
+const RunoffBox = ({ entry, rules, classLocked, onRunoff, onRunoffPenalty }) => {
+  const done = runoffDone(entry);
+  const locked = classLocked || done;
+  const penalties = (rules?.penalties || []).filter((p) => !p.kind || p.kind === 'normal');
+  const extra = runoffPenaltySeconds(entry, rules);
+  const total = runoffTotal(entry, rules);
+  const [draft, setDraft] = useState(entry.runoff_seconds != null ? formatTime(entry.runoff_seconds) : '');
+  useEffect(() => { setDraft(entry.runoff_seconds != null ? formatTime(entry.runoff_seconds) : ''); }, [entry.runoff_seconds]);
+  const saved = entry.runoff_seconds != null ? Number(entry.runoff_seconds) : null;
+  const commit = () => {
+    const parsed = parseTime(draft);
+    if (draft.trim() !== '' && parsed === null) { setDraft(saved != null ? formatTime(saved) : ''); return; }
+    if (parsed === saved) return;
+    onRunoff({ runoff_seconds: parsed });
+  };
+  const canFinish = saved !== null || parseTime(draft) !== null;
+  const finish = () => {
+    const parsed = parseTime(draft);
+    onRunoff({ ...(parsed !== null && parsed !== saved ? { runoff_seconds: parsed } : {}), done: true });
+  };
+  return (
+    <div className="flex basis-full flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50/60 p-2 dark:border-amber-700 dark:bg-amber-950/20">
+      <span className="text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">Runoff</span>
+      <Input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+        placeholder="Runoff time" inputMode="decimal" disabled={locked} aria-label={`Runoff time for ${entry.back_number}`}
+        className="h-9 w-32 text-base" />
+      <span className="text-sm text-muted-foreground">sec</span>
+      {total !== null && (
+        <span className="text-sm">
+          <span className="text-muted-foreground">Runoff score </span><b className="text-base">{formatTime(total)}</b>
+          {extra > 0 && <span className="text-xs text-muted-foreground"> (+{extra} sec penalties)</span>}
+        </span>
+      )}
+      {!locked && <Stopwatch onRecord={(sec) => { setDraft(formatTime(sec)); onRunoff({ runoff_seconds: sec }); }} />}
+      {penalties.length > 0 && (
+        <div className="flex basis-full flex-wrap items-center gap-1.5">
+          {penalties.map((p) => {
+            const count = Number(entry.time_penalties?.[`ro_${p.id}`]) || 0;
+            return (
+              <span key={p.id} className={`inline-flex items-center overflow-hidden rounded-md border text-xs ${count > 0 ? 'border-red-300 bg-red-50 dark:bg-red-950/30' : ''}`}>
+                <button type="button" disabled={locked} onClick={() => onRunoffPenalty(p.id, count + 1)}
+                  className="px-2 py-1.5 hover:bg-accent disabled:opacity-60">
+                  + {p.name} ({Number(p.points)} sec){count > 0 && <b className="ml-1 text-red-700 dark:text-red-300">×{count}</b>}
+                </button>
+                {count > 0 && !locked && (
+                  <button type="button" aria-label={`Remove one ${p.name}`} onClick={() => onRunoffPenalty(p.id, count - 1)}
+                    className="border-l px-2 py-1.5 font-bold hover:bg-accent">−</button>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <div className="ml-auto flex items-center gap-1">
+        {done && !classLocked && (
+          <Button size="sm" variant="outline" onClick={() => onRunoff({ done: false })}><Pencil className="mr-1 h-4 w-4" />Edit runoff</Button>
+        )}
+        {!done && !classLocked && (
+          <>
+            {saved !== null && (
+              <Button size="sm" variant="ghost" className="text-destructive" onClick={() => onRunoff({ clear: true })}>Remove runoff</Button>
+            )}
+            <Button size="sm" disabled={!canFinish} onClick={finish}><Check className="mr-1 h-4 w-4" />Done</Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
 // One horse: type its time, add penalties (seconds), or mark "DQ / No time".
 // The time is saved when you leave the box or press Enter.
-const TimeRow = ({ entry, placing, finalSeconds, rules, locked: classLocked, onTime, onNoTime, onPenalty, onRemove, onDone, onEdit }) => {
+const TimeRow = ({ entry, placing, finalSeconds, rules, locked: classLocked, onTime, onNoTime, onPenalty, onRemove, onDone, onEdit, onBackNumber, runoffOpen, onRunoff, onRunoffPenalty, onReopenTie, tieMarked }) => {
   // "Done" is saved with the exhibitor: the row locks and folds up to one line.
   const isDone = !!entry.is_done;
   const [peek, setPeek] = useState(false);
@@ -57,6 +129,22 @@ const TimeRow = ({ entry, placing, finalSeconds, rules, locked: classLocked, onT
   const extra = penaltySeconds(entry, rules);
   const [draft, setDraft] = useState(entry.time_seconds != null ? formatTime(entry.time_seconds) : '');
   useEffect(() => { setDraft(entry.time_seconds != null ? formatTime(entry.time_seconds) : ''); }, [entry.time_seconds]);
+
+  // "Runoff" pressed in the tie box: open this card and bring it into view.
+  const showRunoff = runoffOpen > 0 || entry.runoff_seconds != null;
+  useEffect(() => {
+    if (!runoffOpen) return;
+    setPeek(true);
+    setTimeout(() => document.getElementById(`entry-${entry.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+  }, [runoffOpen, entry.id]);
+  const [editingBn, setEditingBn] = useState(false);
+  const [bnDraft, setBnDraft] = useState('');
+  const skipBlur = useRef(false);
+  const saveBn = async () => {
+    if (skipBlur.current) { skipBlur.current = false; return; }
+    const ok = await onBackNumber(bnDraft);
+    if (ok) setEditingBn(false);
+  };
 
   const commit = () => {
     const parsed = parseTime(draft);
@@ -87,6 +175,7 @@ const TimeRow = ({ entry, placing, finalSeconds, rules, locked: classLocked, onT
         <span className="w-14 text-base font-bold">{entry.no_time ? 'DQ' : placing ? ordinal(placing) : '—'}</span>
         <span className="text-base font-semibold">Back # {entry.back_number}</span>
         <span className="text-sm text-muted-foreground">{workOrderLabel(entry.work_order)}</span>
+        {tieMarked && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Tie broken by hand</span>}
         <span className="ml-auto text-lg font-bold">{entry.no_time ? 'DQ' : finalSeconds !== null ? formatTime(finalSeconds) : '—'}</span>
         <ChevronDown className="h-4 w-4 text-muted-foreground" />
       </button>
@@ -97,7 +186,31 @@ const TimeRow = ({ entry, placing, finalSeconds, rules, locked: classLocked, onT
     <div id={`entry-${entry.id}`} className={`flex flex-wrap items-center gap-3 rounded-lg border p-3 ${entry.no_time ? 'bg-muted/50' : 'bg-card'}`}>
       <span className="w-14 text-lg font-bold">{entry.no_time ? 'DQ' : placing ? ordinal(placing) : '—'}</span>
       <span className="min-w-[90px]">
-        <span className="block text-xl font-bold">#{entry.back_number}</span>
+        {editingBn ? (
+          <Input
+            autoFocus
+            value={bnDraft}
+            onChange={(e) => setBnDraft(e.target.value)}
+            onBlur={saveBn}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+              if (e.key === 'Escape') { skipBlur.current = true; setEditingBn(false); }
+            }}
+            aria-label="Back number"
+            className="h-9 w-28 text-base"
+          />
+        ) : (
+          <span className="flex items-center gap-1">
+            <span className="block text-xl font-bold">#{entry.back_number}</span>
+            {!classLocked && (
+              <button type="button" aria-label="Edit back number" title="Edit back number"
+                onClick={() => { setBnDraft(entry.back_number); setEditingBn(true); }}
+                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </span>
+        )}
         <span className="block text-[10px] text-muted-foreground">{workOrderLabel(entry.work_order)}</span>
       </span>
       <Input
@@ -140,6 +253,15 @@ const TimeRow = ({ entry, placing, finalSeconds, rules, locked: classLocked, onT
             );
           })}
         </div>
+      )}
+      {tieMarked && (
+        <div className="flex basis-full flex-wrap items-center gap-2 text-xs">
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Tie broken by hand</span>
+          {!classLocked && <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={onReopenTie}>Reopen tie</Button>}
+        </div>
+      )}
+      {showRunoff && (
+        <RunoffBox entry={entry} rules={rules} classLocked={classLocked} onRunoff={onRunoff} onRunoffPenalty={onRunoffPenalty} />
       )}
       {isDone && !classLocked && (
         <div className="ml-auto flex items-center gap-1">
@@ -198,14 +320,60 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
     [entries, rules, manualOrder],
   );
   const runoffValues = useMemo(
-    () => Object.fromEntries(entries.filter((x) => x.runoff_seconds != null).map((x) => [x.id, Number(x.runoff_seconds)])),
-    [entries],
+    () => Object.fromEntries(entries.filter((x) => runoffTotal(x, rules) !== null).map((x) => [x.id, runoffTotal(x, rules)])),
+    [entries, rules],
   );
+  // Exhibitors that are tied on the first run right now (a "tie broken by hand" note only makes sense for them).
+  const tiedIds = useMemo(() => new Set(tied.flatMap((g) => g.members.map((m) => m.id))), [tied]);
+  const [runoffOpen, setRunoffOpen] = useState({ id: null, n: 0 });
+  // A tie box stays until everyone in it has a finished (Done) runoff and the runoff scores are all different.
+  const tiedOpen = useMemo(() => tied.filter((g) => {
+    const es = g.members.map((m) => entries.find((e) => e.id === m.id));
+    if (es.every((e) => e && tieBrokenByHand(e))) return false;
+    if (es.some((e) => !e || !runoffDone(e))) return true;
+    const t = es.map((e) => runoffTotal(e, rules));
+    return t.some((v, i) => v === null || t.indexOf(v) !== i);
+  }), [tied, entries, rules]);
+  // A first-run time or penalty changed: any "tie broken by hand" mark on that exhibitor no longer holds.
+  const withoutTb = (entry) => { const n = { ...(entry.time_penalties || {}) }; delete n.tb_manual; return n; };
+  const markTieBroken = (g) => {
+    const ids = g.members.map((m) => m.id);
+    // Save the shown order, so exhibitors the arrows never touched are also placed one after the other.
+    saveManualOrder([...manualOrder.filter((id) => !ids.includes(id)), ...ids]);
+    ids.forEach((id) => {
+      const e = entriesRef.current.find((x) => x.id === id);
+      if (e) change(id, { time_penalties: { ...(e.time_penalties || {}), tb_manual: 1 } });
+    });
+  };
+  const reopenTie = (entry) => {
+    const n = { ...(entry.time_penalties || {}) };
+    delete n.tb_manual;
+    change(entry.id, { time_penalties: n });
+  };
+  const setRunoff = (entry, patch) => {
+    const next = { ...(entry.time_penalties || {}) };
+    const body = {};
+    if (patch.clear) {
+      Object.keys(next).forEach((k) => { if (k.startsWith('ro_')) delete next[k]; });
+      body.runoff_seconds = null;
+      body.time_penalties = next;
+    } else {
+      if ('runoff_seconds' in patch) body.runoff_seconds = patch.runoff_seconds;
+      if ('done' in patch) { if (patch.done) next.ro_done = 1; else delete next.ro_done; body.time_penalties = next; }
+    }
+    change(entry.id, body);
+  };
+  const setRunoffPenalty = (entry, penaltyId, count) => {
+    const next = { ...(entry.time_penalties || {}) };
+    if (count > 0) next[`ro_${penaltyId}`] = count; else delete next[`ro_${penaltyId}`];
+    change(entry.id, { time_penalties: next });
+  };
   const placingOf = (id) => ranking.ranked.find((x) => x.id === id)?.placing ?? null;
   const finalOf = (id) => ranking.ranked.find((x) => x.id === id)?.time ?? null;
   const setPenalty = (entry, penaltyId, count) => {
     const next = { ...(entry.time_penalties || {}) };
     if (count > 0) next[penaltyId] = count; else delete next[penaltyId];
+    delete next.tb_manual;
     change(entry.id, { time_penalties: next });
   };
 
@@ -277,6 +445,26 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
     }
   };
 
+  // Change a back number (typo fix). Must not be empty or used by another exhibitor in this class.
+  const renameBackNumber = async (entry, value) => {
+    const bn = cleanBackNumber(value);
+    if (!bn) { toast({ title: 'Type a back number first', variant: 'destructive' }); return false; }
+    if (bn === entry.back_number) return true;
+    if (entriesRef.current.some((x) => x.id !== entry.id && x.back_number.toLowerCase() === bn.toLowerCase())) {
+      toast({ title: `Back number ${bn} is already in this class`, variant: 'destructive' });
+      return false;
+    }
+    setAll(entriesRef.current.map((x) => (x.id === entry.id ? { ...x, back_number: bn } : x)));
+    const { error } = await supabase.from('scoring_entries')
+      .update({ back_number: bn, updated_at: new Date().toISOString() }).eq('id', entry.id);
+    if (error) {
+      toast({ title: 'Could not change the back number', description: error.message, variant: 'destructive' });
+      await load();
+      return false;
+    }
+    return true;
+  };
+
   const remove = async (id) => {
     const { error } = await supabase.from('scoring_entries').delete().eq('id', id);
     if (error) { toast({ title: 'Could not remove the exhibitor', description: error.message, variant: 'destructive' }); return; }
@@ -293,7 +481,7 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
       status: x.no_time ? 'no_time' : x.time !== null ? 'timed' : 'no_time',
       raw_time: x.time_seconds != null ? Number(x.time_seconds) : null,
       penalty_seconds: penaltySeconds(x, rules),
-      runoff_time: x.runoff_seconds != null ? Number(x.runoff_seconds) : null,
+      runoff_time: runoffTotal(x, rules),
     }));
     const { error } = await supabase.from('scoring_class_results').upsert(
       { show_id: showId, sheet_key: sheetKey, results, completed_at: new Date().toISOString() },
@@ -313,6 +501,7 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
 
   const locked = !!completedAt;
   const placedList = ranking.ranked.filter((x) => x.placing);
+  const dqList = ranking.ranked.filter((x) => x.no_time);
 
   return (
     <div className="mb-4 space-y-3">
@@ -356,10 +545,7 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
         </div>
       </div>
 
-      <ManualTiePanel groups={tied} order={manualOrder} onChange={saveManualOrder} disabled={locked}
-        runoff={{ values: runoffValues, onChange: (id, sec) => change(id, { runoff_seconds: sec }) }} />
-
-      {placedList.length > 0 && (
+      {(placedList.length > 0 || dqList.length > 0) && (
         <div className="rounded-lg border-2 border-emerald-300 bg-emerald-50 px-3 py-2 dark:border-emerald-700 dark:bg-emerald-950/40">
           <h2 className="mb-1.5 text-sm font-semibold">Placings (fastest first)</h2>
           <ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
@@ -368,17 +554,27 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
                 <span className="text-sm font-bold">{ordinal(x.placing)}</span>
                 <span className="font-medium">#{x.back_number}</span>
                 <span className="ml-auto font-semibold">{formatTime(x.time)}</span>
-                {x.runoff_seconds != null && <span className="basis-full text-[10px] text-muted-foreground">runoff {formatTime(x.runoff_seconds)}</span>}
+                {tieBrokenByHand(x) && tiedIds.has(x.id) && <span className="basis-full text-[10px] text-amber-700 dark:text-amber-300">tie broken by hand</span>}
+                {runoffTotal(x, rules) !== null && <span className="basis-full text-[10px] text-muted-foreground">runoff {formatTime(runoffTotal(x, rules))}</span>}
+              </li>
+            ))}
+            {dqList.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-baseline gap-x-1.5 whitespace-nowrap rounded bg-white px-2 py-1 text-xs shadow-sm dark:bg-emerald-900/30">
+                <span className="text-sm font-bold">DQ</span>
+                <span className="font-medium">#{x.back_number}</span>
+                <span className="ml-auto text-[11px] text-muted-foreground">no time</span>
               </li>
             ))}
           </ol>
-          {(ranking.waiting > 0 || ranking.noTime > 0) && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {ranking.waiting > 0 && `${ranking.waiting} waiting for a time. `}{ranking.noTime > 0 && `${ranking.noTime} with no time.`}
-            </p>
+          {ranking.waiting > 0 && (
+            <p className="mt-2 text-xs text-muted-foreground">{ranking.waiting} waiting for a time.</p>
           )}
         </div>
       )}
+
+      <ManualTiePanel groups={tiedOpen} order={manualOrder} onChange={saveManualOrder} disabled={locked}
+        onBroken={markTieBroken}
+        runoff={{ values: runoffValues, onOpen: (id) => setRunoffOpen((r) => ({ id, n: r.n + 1 })) }} />
 
       {loading ? (
         <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
@@ -390,10 +586,16 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
           {entries.map((x) => (
             <TimeRow key={x.id} entry={x} placing={placingOf(x.id)} finalSeconds={finalOf(x.id)} rules={rules} locked={locked}
               onPenalty={(pid, count) => setPenalty(x, pid, count)}
-              onTime={(t) => change(x.id, { time_seconds: t })}
+              onTime={(t) => change(x.id, { time_seconds: t, time_penalties: withoutTb(x) })}
               onNoTime={() => change(x.id, x.no_time ? { no_time: false } : { no_time: true })}
               onDone={(patch) => { change(x.id, { ...patch, is_done: true }); goToAddBox(); }}
               onEdit={() => change(x.id, { is_done: false })}
+              onBackNumber={(v) => renameBackNumber(x, v)}
+              runoffOpen={runoffOpen.id === x.id ? runoffOpen.n : 0}
+              onRunoff={(patch) => setRunoff(x, patch)}
+              onRunoffPenalty={(pid, count) => setRunoffPenalty(x, pid, count)}
+              onReopenTie={() => reopenTie(x)}
+              tieMarked={tieBrokenByHand(x) && tiedIds.has(x.id)}
               onRemove={() => remove(x.id)} />
           ))}
         </div>
