@@ -132,7 +132,7 @@ export function getResultsStats(classResults) {
   const entries = Object.values(classResults || {});
   const total = entries.length;
   const withData = entries.filter(e =>
-    e.entries?.some(r => r.riderName?.trim() || r.horseName?.trim())
+    e.entries?.some(r => r.riderName?.trim() || r.horseName?.trim() || r.backNumber?.trim())
   ).length;
   const finalized = entries.filter(e => e.status === 'final').length;
 

@@ -1,11 +1,15 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Wand2, Save, Search, ClipboardList, Check, Clock, BarChart3 } from 'lucide-react';
+import { Wand2, Save, Search, ClipboardList, Check, Clock, BarChart3, Download } from 'lucide-react';
 import { ClassResultsCard } from './ClassResultsCard';
 import { getScheduledClasses, initializeResults, getResultsStats } from '@/lib/resultsUtils';
+import { supabase } from '@/lib/supabaseClient';
+import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
+import { useToast } from '@/components/ui/use-toast';
+import { judgesByClass, applyJudge, hasTypedResults } from '@/lib/resultsFromScoring';
 
 export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   const pd = show?.project_data || {};
@@ -13,6 +17,28 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   const [settings, setSettings] = useState(() => pd.results?.settings || { defaultPlacings: 6, defaultScoringType: 'placed' });
   const [searchTerm, setSearchTerm] = useState('');
   const [dirty, setDirty] = useState(false);
+  const { toast } = useToast();
+
+  // Completed Scoring Portal classes for this show: Entry Results can pull their placings in.
+  const { rows: scoringRows } = useShowScoringClasses(show?.id);
+  const [completedByKey, setCompletedByKey] = useState({});
+  useEffect(() => {
+    if (!show?.id) return undefined;
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase.from('scoring_class_results').select('sheet_key, results, completed_at').eq('show_id', show.id);
+      if (!cancelled) setCompletedByKey(Object.fromEntries((data || []).map((d) => [d.sheet_key, d])));
+    })();
+    return () => { cancelled = true; };
+  }, [show?.id]);
+  const judgeMap = useMemo(() => judgesByClass(pd, scoringRows, completedByKey), [pd, scoringRows, completedByKey]);
+  const pullableCount = Object.keys(judgeMap).length;
+  // Completed Scoring Portal classes that no scheduled class here matches (shown so the reason is visible).
+  const completedRows = useMemo(() => scoringRows.filter((r) => completedByKey[r.key]), [scoringRows, completedByKey]);
+  const unmatchedRows = useMemo(() => {
+    const matched = new Set(Object.values(judgeMap).flat().map((j) => j.key));
+    return completedRows.filter((r) => !matched.has(r.key));
+  }, [completedRows, judgeMap]);
 
   const scheduledClasses = useMemo(() => getScheduledClasses(pd), [pd]);
   const stats = useMemo(() => getResultsStats(classResults), [classResults]);
@@ -55,6 +81,34 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
     setDirty(true);
   };
 
+  const blankResult = (sc) => classResults[sc.itemId]
+    || { classNumber: sc.classNumber, className: sc.className, status: 'pending', scoringType: 'placed', entries: [] };
+
+  // Fill every class that has a completed Scoring Portal sheet and nothing typed in yet.
+  // With more than one judge, the first judge is used; the class card lets you pick another.
+  const handlePullAll = () => {
+    let filled = 0;
+    const next = { ...classResults };
+    for (const sc of scheduledClasses) {
+      const judges = judgeMap[sc.itemId];
+      if (!judges?.length) continue;
+      const base = blankResult(sc);
+      if (base.status === 'final' || hasTypedResults(base)) continue;
+      next[sc.itemId] = applyJudge(base, judges[0]);
+      filled += 1;
+    }
+    setClassResults(next);
+    if (filled > 0) setDirty(true);
+    toast({
+      title: filled > 0 ? `Filled ${filled} class${filled === 1 ? '' : 'es'} from the Scoring Portal` : 'Nothing to fill',
+      description: filled > 0 ? 'Check them, then press Save Results.' : 'Classes that are final or already have typed results are left alone.',
+    });
+  };
+
+  const handleUseJudge = (sc, judge) => {
+    handleChange(sc.itemId, applyJudge(blankResult(sc), judge));
+  };
+
   const handleSave = () => {
     onSave({
       ...pd,
@@ -80,8 +134,11 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
       <ClassResultsCard
         key={sc.itemId}
         classId={sc.itemId}
-        result={classResults[sc.itemId] || { classNumber: sc.classNumber, className: sc.className, status: 'pending', scoringType: 'placed', entries: [] }}
+        result={blankResult(sc)}
         onChange={handleChange}
+        showId={show?.id}
+        scoringJudges={judgeMap[sc.itemId] || []}
+        onUseJudge={(judge) => handleUseJudge(sc, judge)}
         arenaName={sc.arenaName}
         dayLabel={sc.dayLabel}
       />
@@ -129,6 +186,20 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
         <Button variant="outline" size="sm" onClick={handleAutoGenerate}>
           <Wand2 className="h-4 w-4 mr-1.5" /> Auto-Generate Entries
         </Button>
+        {pullableCount > 0 && (
+          <Button variant="outline" size="sm" onClick={handlePullAll} title="Fill the classes judged in the Scoring Portal">
+            <Download className="h-4 w-4 mr-1.5" /> Fill from Scoring Portal ({pullableCount})
+          </Button>
+        )}
+        {pullableCount === 0 && (
+          <span className="max-w-md text-xs text-muted-foreground">
+            {scoringRows.length === 0
+              ? 'Scoring Portal: no classes found for this show.'
+              : completedRows.length === 0
+                ? 'Scoring Portal: no class is completed yet.'
+                : `Scoring Portal: ${completedRows.length} completed, none matched a class below (${unmatchedRows.slice(0, 3).map((r) => `${r.disciplineName} / ${r.divisionName}`).join('; ')}${unmatchedRows.length > 3 ? '...' : ''}).`}
+          </span>
+        )}
         <div className="flex-1" />
         <div className="relative w-64">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />

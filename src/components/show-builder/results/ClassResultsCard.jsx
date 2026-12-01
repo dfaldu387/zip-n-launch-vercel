@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ChevronDown, ChevronRight, Plus, Trash2, Check, Lock } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Trash2, Check, Lock, Upload, FileText, Download, Loader2 } from 'lucide-react';
+import { useAuth } from '@/contexts/SupabaseAuthContext';
+import { useToast } from '@/components/ui/use-toast';
+import { uploadResultsScoreSheet, resultsScoreSheetLink, deleteResultsScoreSheet } from '@/lib/resultsScoreSheetFiles';
 import { cn } from '@/lib/utils';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -20,11 +23,92 @@ const STATUS_CONFIG = {
   final: { label: 'Final', color: 'bg-emerald-100 text-emerald-700' },
 };
 
-export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabel }) => {
+// Judges who finished this class in the Scoring Portal, and the score sheet files for each judge.
+const ScoreSheetsPanel = ({ result, classId, onChange, showId, scoringJudges, onUseJudge, isFinal }) => {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [busyKey, setBusyKey] = useState(null);
+  const inputs = useRef({});
+  const sheets = result.scoreSheets || [];
+  const slots = scoringJudges.length > 0 ? scoringJudges : [{ key: null, title: 'Score sheet', results: [] }];
+
+  const upload = async (slot, file) => {
+    if (!file) return;
+    setBusyKey(slot.key || 'general');
+    try {
+      const rec = await uploadResultsScoreSheet(file, { userId: user?.id, showId, judgeKey: slot.key, judgeTitle: slot.title });
+      onChange(classId, { ...result, scoreSheets: [...sheets, rec], updatedAt: new Date().toISOString() });
+      toast({ title: 'Score sheet uploaded', description: 'Press Save Results to keep it with this class.' });
+    } catch (e) {
+      toast({ title: 'Could not upload', description: e.message, variant: 'destructive' });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+  const open = async (f) => {
+    const url = await resultsScoreSheetLink(f.path);
+    if (url) window.open(url, '_blank', 'noopener'); else toast({ title: 'Could not open the file', variant: 'destructive' });
+  };
+  const remove = async (f) => {
+    try { await deleteResultsScoreSheet(f.path); } catch (e) { toast({ title: 'Could not remove the file', description: e.message, variant: 'destructive' }); return; }
+    onChange(classId, { ...result, scoreSheets: sheets.filter((x) => x.id !== f.id), updatedAt: new Date().toISOString() });
+  };
+
+  return (
+    <div className="rounded-md border p-3 space-y-2">
+      <p className="text-xs font-semibold">{scoringJudges.length > 0 ? 'Judges and score sheets' : 'Score sheets'}</p>
+      {scoringJudges.length === 0 && <p className="text-xs text-muted-foreground">No judge has completed this class in the Scoring Portal. Type the results below, or upload the score sheet.</p>}
+      {slots.map((slot) => {
+        const slotId = slot.key || 'general';
+        const mine = sheets.filter((f) => (f.judgeKey || null) === (slot.key || null));
+        const isSource = result.sourceJudge?.key && result.sourceJudge.key === slot.key;
+        return (
+          <div key={slotId} className="rounded border bg-muted/20 p-2 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium">{slot.title}</span>
+              {isSource && <Badge variant="secondary" className="text-[10px]">placings used</Badge>}
+              <div className="flex-1" />
+              {slot.key && (
+                <Button variant="outline" size="sm" className="h-7 text-xs" disabled={isFinal} onClick={() => onUseJudge(slot)}>
+                  <Download className="h-3 w-3 mr-1" /> Use these placings
+                </Button>
+              )}
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                className="hidden"
+                ref={(el) => { inputs.current[slotId] = el; }}
+                onChange={(e) => { upload(slot, e.target.files?.[0]); e.target.value = ''; }}
+              />
+              <Button variant="outline" size="sm" className="h-7 text-xs" disabled={isFinal || busyKey === slotId}
+                onClick={() => inputs.current[slotId]?.click()}>
+                {busyKey === slotId ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Upload className="h-3 w-3 mr-1" />}
+                Upload score sheet
+              </Button>
+            </div>
+            {mine.map((f) => (
+              <div key={f.id} className="flex items-center gap-2 text-xs">
+                <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+                <button type="button" className="truncate text-primary hover:underline" onClick={() => open(f)}>{f.fileName}</button>
+                {!isFinal && (
+                  <Button variant="ghost" size="icon" className="h-5 w-5 ml-auto" onClick={() => remove(f)} aria-label="Remove file">
+                    <Trash2 className="h-3 w-3 text-muted-foreground" />
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabel, showId, scoringJudges = [], onUseJudge }) => {
   const [isOpen, setIsOpen] = useState(false);
   const statusConfig = STATUS_CONFIG[result.status] || STATUS_CONFIG.pending;
 
-  const hasData = result.entries?.some(e => e.riderName?.trim() || e.horseName?.trim());
+  const hasData = result.entries?.some(e => e.riderName?.trim() || e.horseName?.trim() || e.backNumber?.trim());
   const isFinal = result.status === 'final';
 
   const updateEntry = (entryIdx, field, value) => {
@@ -61,7 +145,7 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
     onChange(classId, { ...result, status: 'in-progress', updatedAt: new Date().toISOString() });
   };
 
-  const entryCount = result.entries?.filter(e => e.riderName?.trim()).length || 0;
+  const entryCount = result.entries?.filter(e => e.riderName?.trim() || e.backNumber?.trim()).length || 0;
 
   return (
     <Card className={cn('transition-all', isFinal && 'border-emerald-200 bg-emerald-50/30 dark:border-emerald-900 dark:bg-emerald-950/20')}>
@@ -106,6 +190,9 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
               </Button>
             )}
           </div>
+
+          <ScoreSheetsPanel result={result} classId={classId} onChange={onChange} showId={showId}
+            scoringJudges={scoringJudges} onUseJudge={onUseJudge} isFinal={isFinal} />
 
           {/* Entries table */}
           <div className="rounded-md border overflow-hidden">

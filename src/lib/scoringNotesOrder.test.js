@@ -24,3 +24,29 @@ describe('reorderPlaces', () => {
     expect(changes).toEqual([{ id: 'b', place_order: 2 }]);
   });
 });
+
+import { movePlacing, splitPlaced, UNPLACED_ZONE, PLACED_ZONE } from './scoringNotesOrder';
+
+describe('movePlacing (Unplaced list)', () => {
+  const list = () => [e('a', 1, 1), e('b', 2, 2), e('c', 3, null), e('d', 4, null)];
+  it('splits placed and unplaced', () => {
+    const s = splitPlaced(list());
+    expect(s.placed.map((x) => x.id)).toEqual(['a', 'b']);
+    expect(s.unplaced.map((x) => x.id)).toEqual(['c', 'd']);
+  });
+  it('unplaced dropped on a placed box takes its spot', () => {
+    const r = movePlacing(list(), 'c', 'a');
+    expect(r.next.filter((x) => x.place_order).sort((x, y) => x.place_order - y.place_order).map((x) => x.id)).toEqual(['c', 'a', 'b']);
+  });
+  it('unplaced dropped on the empty zone goes last', () => {
+    const r = movePlacing(list(), 'c', PLACED_ZONE);
+    expect(r.changes).toEqual([{ id: 'c', place_order: 3 }]);
+  });
+  it('placed dropped on Unplaced loses its place and the rest close up', () => {
+    const r = movePlacing(list(), 'a', UNPLACED_ZONE);
+    expect(r.changes).toEqual([{ id: 'b', place_order: 1 }, { id: 'a', place_order: null }]);
+  });
+  it('unplaced to unplaced does nothing', () => {
+    expect(movePlacing(list(), 'c', 'd')).toBeNull();
+  });
+});

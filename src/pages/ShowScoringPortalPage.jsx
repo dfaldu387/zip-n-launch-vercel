@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, ClipboardList, ChevronRight, CheckCircle2, Filter } from 'lucide-react';
+import { ArrowLeft, Loader2, ClipboardList, ChevronRight, CheckCircle2, Filter, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
@@ -174,12 +174,13 @@ const ShowScoringPortalPage = () => {
                     <th className="px-3 py-2">Date</th>
                     <th className="px-3 py-2">Status</th>
                     <th className="px-3 py-2">Judges done</th>
+                    <th className="px-3 py-2">Score sheet</th>
                     <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody>
                   {filteredRows.length === 0 && (
-                    <tr><td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">No score sheets match these filters.</td></tr>
+                    <tr><td colSpan={12} className="px-3 py-8 text-center text-muted-foreground">No score sheets match these filters.</td></tr>
                   )}
                   {filteredRows.map((r, i) => {
                     const done = completed[r.key];
@@ -226,24 +227,36 @@ const ShowScoringPortalPage = () => {
                               );
                             })()}
                           </td>
+                          <td className="px-3 py-3">
+                            {done ? (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium hover:bg-muted"
+                                title="Whole class on one printable sheet"
+                                onClick={(e) => { e.stopPropagation(); navigate(`/horse-show-manager/scoring-portal/${showId}/class-sheet?key=${encodeURIComponent(r.key)}`); }}
+                              >
+                                <FileText className="h-3.5 w-3.5" /> Score sheet
+                              </button>
+                            ) : <span className="text-xs text-muted-foreground">—</span>}
+                          </td>
                           <td className="px-3 py-3 text-muted-foreground"><ChevronRight className="h-4 w-4" /></td>
                         </tr>
                         {done && openKey === r.key && (
                           <tr className="border-t bg-emerald-50/60 dark:bg-emerald-950/20">
-                            <td colSpan={11} className="px-3 py-3">
+                            <td colSpan={12} className="px-3 py-3">
                               <p className="mb-2 text-xs font-medium text-muted-foreground">
                                 Placings for {r.judgeName || 'this judge'} · {r.divisionName}
                               </p>
                               {(done.results || []).length === 0 ? (
                                 <p className="text-sm text-muted-foreground">No horses were scored.</p>
                               ) : (
-                                <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                                <ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
                                   {done.results.map((x) => (
-                                    <li key={`${x.work_order}-${x.back_number}`} className="flex items-center gap-3 rounded-md border bg-background px-3 py-2">
-                                      <span className="w-12 font-bold">{x.placing ? ordinal(x.placing) : x.status === 'no_time' ? 'NT' : 'DQ'}</span>
+                                    <li key={`${x.work_order}-${x.back_number}`} className="flex items-center gap-2 rounded-md border bg-background px-2 py-1.5 text-xs">
+                                      <span className="w-9 text-sm font-bold">{x.placing ? ordinal(x.placing) : x.status === 'no_time' ? 'NT' : 'DQ'}</span>
                                       <span className="flex-1">
-                                        <span className="block font-medium">Back # {x.back_number}</span>
-                                        <span className="block text-xs text-muted-foreground">{workOrderLabel(x.work_order)}</span>
+                                        <span className="block font-medium">#{x.back_number}</span>
+                                        <span className="block text-[10px] text-muted-foreground">{workOrderLabel(x.work_order)}</span>
                                       </span>
                                       <span className="font-semibold">{x.status === 'dq' || x.total == null ? '—' : x.status === 'timed' ? `${Number(x.total).toFixed(3)}s` : formatScore(x.total)}</span>
                                     </li>

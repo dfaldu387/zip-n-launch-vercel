@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, Plus, CheckCircle2, Trash2, GripVertical, StickyNote } from 'lucide-react';
-import { DndContext, closestCenter, PointerSensor, TouchSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { SortableContext, useSortable, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { DndContext, closestCenter, useDroppable, PointerSensor, TouchSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, useSortable, rectSortingStrategy, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,12 +10,14 @@ import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
 import { nextWorkOrder, cleanBackNumber, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
-import { sortByPlaceOrder, reorderPlaces } from '@/lib/scoringNotesOrder';
+import { splitPlaced, movePlacing, UNPLACED_ZONE, PLACED_ZONE } from '@/lib/scoringNotesOrder';
 
 // One exhibitor box. Drag it to move it; click it to open its notes.
 const Box = ({ entry, place, selected, onSelect, disabled }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: entry.id, disabled });
-  const hasNotes = !!entry.notes?.trim();
+  // A note in the general box or in any maneuver box counts.
+  const hasNotes = !!entry.notes?.trim()
+    || Object.values(entry.maneuver_notes || {}).some((v) => String(v || '').trim());
   return (
     <div
       ref={setNodeRef}
@@ -25,13 +27,19 @@ const Box = ({ entry, place, selected, onSelect, disabled }) => {
       onClick={onSelect}
       className={`relative flex min-h-[84px] touch-manipulation select-none flex-col items-center justify-center rounded-lg border-2 bg-card px-2 py-3 text-center shadow-sm ${disabled ? '' : 'cursor-grab active:cursor-grabbing'} ${selected ? 'border-primary ring-2 ring-primary/30' : 'border-border'} ${isDragging ? 'opacity-80 shadow-lg' : ''}`}
     >
-      <span className="absolute left-1.5 top-1 text-xs font-bold text-muted-foreground">{ordinal(place)}</span>
+      {place ? <span className="absolute left-1.5 top-1 text-xs font-bold text-muted-foreground">{ordinal(place)}</span> : null}
       {!disabled && <GripVertical className="absolute right-1 top-1 h-4 w-4 text-muted-foreground/60" />}
       <span className="text-xl font-bold">{entry.back_number}</span>
       <span className="text-[10px] text-muted-foreground">{workOrderLabel(entry.work_order)}</span>
       {hasNotes && <StickyNote className="absolute bottom-1 right-1.5 h-3.5 w-3.5 text-amber-600" aria-label="Has notes" />}
     </div>
   );
+};
+
+// A drop area that also works when it is empty.
+const Zone = ({ id, className, children }) => {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return <div ref={setNodeRef} className={`${className} ${isOver ? 'ring-2 ring-primary/40' : ''}`}>{children}</div>;
 };
 
 /**
@@ -54,7 +62,8 @@ const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
   const [completing, setCompleting] = useState(false);
 
   const setAll = useCallback((next) => { entriesRef.current = next; setEntries(next); }, []);
-  const ordered = useMemo(() => sortByPlaceOrder(entries), [entries]);
+  const { placed, unplaced } = useMemo(() => splitPlaced(entries), [entries]);
+  const ordered = useMemo(() => [...placed, ...unplaced], [placed, unplaced]);
   const selected = ordered.find((x) => x.id === selectedId) || null;
 
   const sensors = useSensors(
@@ -95,9 +104,8 @@ const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
       return;
     }
     setSaving(true);
-    const nextPlace = entries.reduce((m, x) => Math.max(m, Number(x.place_order) || 0), 0) + 1;
     const { data: created, error } = await supabase.from('scoring_entries').insert({
-      show_id: showId, sheet_key: sheetKey, back_number: bn, work_order: nextWorkOrder(entries), place_order: nextPlace,
+      show_id: showId, sheet_key: sheetKey, back_number: bn, work_order: nextWorkOrder(entries),
     }).select('id').single();
     setSaving(false);
     if (error) {
@@ -111,15 +119,13 @@ const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
   };
 
   // Drop: show the new order at once, then save only the boxes whose place changed.
+  // A new back number waits in Unplaced; dragging it into the placing area gives it a place.
   const onDragEnd = async ({ active, over }) => {
-    if (!over || active.id === over.id) return;
-    const current = sortByPlaceOrder(entriesRef.current);
-    const from = current.findIndex((x) => x.id === active.id);
-    const to = current.findIndex((x) => x.id === over.id);
-    if (from < 0 || to < 0) return;
-    const { next, changes } = reorderPlaces(arrayMove(current, from, to));
-    setAll(next);
-    const results = await Promise.all(changes.map((c) => supabase.from('scoring_entries')
+    if (!over) return;
+    const moved = movePlacing(entriesRef.current, active.id, over.id);
+    if (!moved) return;
+    setAll(moved.next);
+    const results = await Promise.all(moved.changes.map((c) => supabase.from('scoring_entries')
       .update({ place_order: c.place_order, updated_at: new Date().toISOString() }).eq('id', c.id)));
     const failed = results.find((r) => r.error);
     if (failed) {
@@ -214,7 +220,7 @@ const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
             </div>
           ) : confirmComplete ? (
             <div className="flex flex-wrap items-center gap-3 text-sm">
-              <span>Complete this class and save the placings as shown?</span>
+              <span>{unplaced.length > 0 ? `${unplaced.length} horse${unplaced.length === 1 ? ' is' : 's are'} still Unplaced and will be listed last. Complete the class anyway?` : 'Complete this class and save the placings as shown?'}</span>
               <Button size="sm" onClick={completeClass} disabled={completing}>
                 {completing ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-4 w-4" />}
                 Yes, complete class
@@ -234,20 +240,53 @@ const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
       ) : entries.length === 0 ? (
         <p className="rounded-lg border p-4 text-sm text-muted-foreground">No exhibitors yet. Add the first back number above.</p>
       ) : (
+        <>
+          {placed.length > 0 && (
+            <div className="rounded-lg border-2 border-emerald-300 bg-emerald-50 px-3 py-2 dark:border-emerald-700 dark:bg-emerald-950/40">
+              <h2 className="mb-1.5 text-sm font-semibold">Placings</h2>
+              <ol className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-6">
+                {placed.map((x, i) => (
+                  <li key={x.id} className="flex items-baseline gap-1.5 whitespace-nowrap rounded bg-white px-2 py-1 text-xs shadow-sm dark:bg-emerald-900/30">
+                    <span className="text-sm font-bold">{ordinal(i + 1)}</span>
+                    <span className="font-medium">#{x.back_number}</span>
+                    <span className="ml-auto text-[10px] text-muted-foreground">{workOrderLabel(x.work_order)}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
         <div className="grid gap-3 lg:grid-cols-[1fr_320px]">
           <div className="rounded-lg border p-4">
             <p className="mb-3 text-xs text-muted-foreground">
-              {locked ? 'The class is completed. Reopen it to change the order.' : 'Drag a box to change its placing. Click a box to add notes.'}
+              {locked ? 'The class is completed. Reopen it to change the order.' : 'Drag a number from Unplaced into the placing area. Drag a box to change its placing. Click a box to add notes.'}
             </p>
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-              <SortableContext items={ordered.map((x) => x.id)} strategy={rectSortingStrategy}>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6">
-                  {ordered.map((x, i) => (
-                    <Box key={x.id} entry={x} place={i + 1} selected={x.id === selectedId} disabled={locked}
-                      onSelect={() => setSelectedId(x.id)} />
-                  ))}
+              <div className="grid gap-3 md:grid-cols-[130px_1fr]">
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold">Unplaced ({unplaced.length})</p>
+                  <SortableContext items={unplaced.map((x) => x.id)} strategy={verticalListSortingStrategy}>
+                    <Zone id={UNPLACED_ZONE} className="min-h-[100px] space-y-2 rounded-lg border border-dashed p-2">
+                      {unplaced.map((x) => (
+                        <Box key={x.id} entry={x} place={null} selected={x.id === selectedId} disabled={locked}
+                          onSelect={() => setSelectedId(x.id)} />
+                      ))}
+                      {unplaced.length === 0 && <p className="p-1 text-[11px] text-muted-foreground">New back numbers wait here.</p>}
+                    </Zone>
+                  </SortableContext>
                 </div>
-              </SortableContext>
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold">Placing order (rows of 6)</p>
+                  <SortableContext items={placed.map((x) => x.id)} strategy={rectSortingStrategy}>
+                    <Zone id={PLACED_ZONE} className="grid min-h-[100px] grid-cols-3 content-start gap-2 rounded-lg border border-dashed p-2 sm:grid-cols-4 md:grid-cols-6">
+                      {placed.map((x, i) => (
+                        <Box key={x.id} entry={x} place={i + 1} selected={x.id === selectedId} disabled={locked}
+                          onSelect={() => setSelectedId(x.id)} />
+                      ))}
+                      {placed.length === 0 && <p className="col-span-full p-1 text-xs text-muted-foreground">Drag numbers here from Unplaced.</p>}
+                    </Zone>
+                  </SortableContext>
+                </div>
+              </div>
             </DndContext>
           </div>
 
@@ -257,7 +296,7 @@ const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
                 <p className="text-xs text-muted-foreground">Selected exhibitor</p>
                 <p className="text-2xl font-bold">#{selected.back_number}</p>
                 <p className="mb-3 text-xs text-muted-foreground">
-                  {ordinal(ordered.findIndex((x) => x.id === selected.id) + 1)} place · {workOrderLabel(selected.work_order)}
+                  {placed.some((x) => x.id === selected.id) ? `${ordinal(placed.findIndex((x) => x.id === selected.id) + 1)} place` : 'Unplaced'} · {workOrderLabel(selected.work_order)}
                 </p>
                 {maneuvers.length > 0 && (
                   <div className="mb-3 space-y-2">
@@ -289,6 +328,7 @@ const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
             )}
           </div>
         </div>
+        </>
       )}
     </div>
   );
