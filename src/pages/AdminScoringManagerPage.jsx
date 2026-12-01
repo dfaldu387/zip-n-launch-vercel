@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { motion } from 'framer-motion';
-import { Loader2 } from 'lucide-react';
+import { Loader2, ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
 import AdminBackButton from '@/components/admin/AdminBackButton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -80,6 +81,9 @@ const AdminScoringManagerPage = () => {
     }, [rules?.updated_at, rules?.exists, rules?.sheet_type]);
     const savedDate = r => (r?.updated_at ? new Date(r.updated_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '');
     const linkedDisciplines = disciplines.filter(d => linked[String(d.id)]);
+    // Fold / show the "Live in the Scoring Portal" list. The choice is remembered on this computer.
+    const [liveFolded, setLiveFolded] = useState(() => localStorage.getItem('scoringManagerLiveFolded') === '1');
+    const toggleLive = () => setLiveFolded(f => { localStorage.setItem('scoringManagerLiveFolded', f ? '0' : '1'); return !f; });
 
     const discipline = disciplines.find(d => String(d.id) === String(disciplineId));
     const disciplineLabel = d => (d.sub_association_type ? `${d.name} (${d.sub_association_type})` : d.name);
@@ -136,10 +140,19 @@ const AdminScoringManagerPage = () => {
                         {associationId && !loadingDisciplines && (
                             <Card className="mb-4">
                                 <CardHeader>
-                                    <CardTitle>Live in the Scoring Portal ({linkedDisciplines.length} of {disciplines.length})</CardTitle>
-                                    <p className="text-sm text-muted-foreground">Disciplines of this association that have a score sheet. Click one to open it.</p>
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <CardTitle>Live in the Scoring Portal ({linkedDisciplines.length} of {disciplines.length})</CardTitle>
+                                            <p className="mt-1.5 text-sm text-muted-foreground">Disciplines of this association that have a score sheet. Click one to open it.</p>
+                                        </div>
+                                        <Button type="button" variant="ghost" size="icon" onClick={toggleLive}
+                                            aria-expanded={!liveFolded} aria-label={liveFolded ? 'Show the list' : 'Fold the list'}
+                                            title={liveFolded ? 'Show the list' : 'Fold the list'}>
+                                            <ChevronDown className={`h-5 w-5 transition-transform ${liveFolded ? '' : 'rotate-180'}`} />
+                                        </Button>
+                                    </div>
                                 </CardHeader>
-                                <CardContent>
+                                {!liveFolded && <CardContent>
                                     {linkedDisciplines.length === 0 ? (
                                         <p className="text-sm text-muted-foreground">No disciplines saved yet.</p>
                                     ) : (
@@ -161,7 +174,7 @@ const AdminScoringManagerPage = () => {
                                             })}
                                         </div>
                                     )}
-                                </CardContent>
+                                </CardContent>}
                             </Card>
                         )}
 
