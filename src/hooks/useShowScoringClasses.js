@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { buildScoringClasses, buildShowExtraScoringClasses } from '@/lib/scoringClasses';
+import { orderBySchedule } from '@/lib/resultsFromScoring';
 
 // Same link the Patterns & Scoresheets page uses: the book that belongs to this show.
 const bookShowLink = (book) => {
@@ -40,7 +41,8 @@ export function useShowScoringClasses(showId) {
     const fromBook = book ? buildScoringClasses(book.project_data) : [];
     const seen = new Set(fromBook.map((r) => r.key));
     const extra = buildShowExtraScoringClasses(show?.project_data).filter((r) => !seen.has(r.key));
-    return [...fromBook, ...extra];
+    // Class number + order come only from the Schedule Layout.
+    return orderBySchedule(show?.project_data, [...fromBook, ...extra]);
   }, [book, show]);
   return { isLoading, show, book, rows };
 }

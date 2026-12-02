@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
+import { maneuversForRow } from '@/lib/scoringPatternManeuvers';
 import { formatSheetDate, formatScore, workOrderLabel, SAMPLE_MANEUVERS, DEFAULT_RULES } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
@@ -39,7 +40,7 @@ const ScoringClassSheetPage = () => {
   const { showId } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { isLoading, show, rows } = useShowScoringClasses(showId);
+  const { isLoading, show, book, rows } = useShowScoringClasses(showId);
   const [data, setData] = useState(null);
   const [selected, setSelected] = useState(params.get('key'));
   const [printAll, setPrintAll] = useState(false);
@@ -53,14 +54,16 @@ const ScoringClassSheetPage = () => {
     let cancelled = false;
     (async () => {
       const keys = judges.map((j) => j.key);
-      const [rules, { data: res }, { data: ents }, { data: sets }] = await Promise.all([
+      const [rules, { data: res }, { data: ents }, { data: sets }, steps] = await Promise.all([
         loadRules(start),
         supabase.from('scoring_class_results').select('sheet_key, results, completed_at').eq('show_id', showId).in('sheet_key', keys),
         supabase.from('scoring_entries').select('*').eq('show_id', showId).in('sheet_key', keys),
         supabase.from('scoring_class_settings').select('sheet_key, maneuver_off').eq('show_id', String(showId)).in('sheet_key', keys),
+        // Real pattern steps for this class (D4); null keeps the sample list.
+        book?.project_data ? maneuversForRow(supabase, book.project_data, start) : Promise.resolve(null),
       ]);
       if (cancelled) return;
-      setData({ rules, res: res || [], ents: ents || [], sets: sets || [] });
+      setData({ rules, res: res || [], ents: ents || [], sets: sets || [], steps });
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -76,7 +79,10 @@ const ScoringClassSheetPage = () => {
     const off = new Set(offList.map((x) => String(x).toLowerCase()));
     const typed = names.filter((n) => !off.has(String(n).toLowerCase()));
     let maneuvers = [];
-    if (sheetType === 'general') maneuvers = finalOn ? [...SAMPLE_MANEUVERS, rules.final_maneuver.label] : SAMPLE_MANEUVERS;
+    if (sheetType === 'general') {
+      const base = data.steps || SAMPLE_MANEUVERS;
+      maneuvers = finalOn ? [...base, rules.final_maneuver.label] : base;
+    }
     else if (sheetType === 'scores') {
       const base = typed.length ? typed : LIVE_SAMPLE_MANEUVERS;
       maneuvers = finalOn ? [...base, rules.final_maneuver.label] : base;

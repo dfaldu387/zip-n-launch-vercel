@@ -43,6 +43,29 @@ export const findItemIdForRow = (projectData, row, scheduled = getScheduledClass
   return items[0]?.itemId || null;
 };
 
+/**
+ * Give every Scoring Portal row its Schedule class number and sort rows in Schedule order
+ * (day, arena, position in the Schedule Layout). Rows with no scheduled class go last,
+ * in their old order. The Schedule is the only source of class numbers.
+ * Returns the same rows plus { classNumber, scheduleItemId } (null when not scheduled).
+ */
+export const orderBySchedule = (projectData, rows) => {
+  const list = rows || [];
+  const scheduled = getScheduledClasses(projectData);
+  if (scheduled.length === 0) return list.map((r) => ({ ...r, classNumber: null, scheduleItemId: null }));
+  const position = new Map(scheduled.map((sc, i) => [sc.itemId, i]));
+  const byItem = new Map(scheduled.map((sc) => [sc.itemId, sc]));
+  const cache = new Map(); // one lookup per class, not per judge
+  const withInfo = list.map((r, idx) => {
+    const ck = [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
+    if (!cache.has(ck)) cache.set(ck, findItemIdForRow(projectData, r, scheduled));
+    const itemId = cache.get(ck);
+    return { ...r, classNumber: itemId ? byItem.get(itemId)?.classNumber ?? null : null, scheduleItemId: itemId || null, _pos: itemId ? position.get(itemId) : Infinity, _idx: idx };
+  });
+  withInfo.sort((a, b) => (a._pos === b._pos ? a._idx - b._idx : a._pos - b._pos));
+  return withInfo.map(({ _pos, _idx, ...r }) => r);
+};
+
 const classKeyOf = (r) => [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
 
 /**

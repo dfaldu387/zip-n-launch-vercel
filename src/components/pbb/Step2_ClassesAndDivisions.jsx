@@ -1251,7 +1251,7 @@ export const Step2_ClassesAndDivisions = ({ formData, setFormData, disciplineLib
                 <CardDescription className="text-sm">{ isVrhMode ? "The required disciplines for a Versatility Ranch Horse show have been automatically selected." : "Select disciplines from the library, or add custom disciplines for open shows." }</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-                {keepExtrasSeparate && (
+                {keepExtrasSeparate && showTimedAdditional && (
                     <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs">
                         <strong>Timed Classes</strong> and <strong>Additional Performance Classes</strong> are listed here for reference only. They do not change the pattern book. Score sheets for these classes are only available in the Scoring Portal.
                     </div>

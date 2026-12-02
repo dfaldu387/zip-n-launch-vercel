@@ -31,3 +31,40 @@ describe('Entry Results from Scoring Portal', () => {
     expect(applyJudge({ status: 'final', entries: [] }, { key: 'k', title: 't', results: placed }).status).toBe('final');
   });
 });
+
+import { orderBySchedule } from './resultsFromScoring';
+
+describe('Scoring Portal order and class numbers follow the Schedule', () => {
+  // Schedule: #1 Trail Open, then #2 Reining Open (box titles carry discipline + division).
+  const pd = {
+    disciplines: [],
+    showBill: { days: [{ id: 'd1', label: 'Sat', arenas: [{ id: 'a1', name: 'Main', items: [
+      { id: 'i1', type: 'classBox', number: 1, title: 'Trail Open', classes: [] },
+      { id: 'i2', type: 'classBox', number: 2, title: 'Reining Open', classes: [] },
+    ] }] }] },
+  };
+  const row = (disciplineName, judgeName) => ({ key: `${disciplineName}-${judgeName}`, disciplineName, divisionName: 'Open', associationId: 'AQHA', goNumber: null, judgeName });
+
+  it('sorts by Schedule order and adds the class number', () => {
+    const out = orderBySchedule(pd, [row('Reining', 'A'), row('Trail', 'A')]);
+    expect(out.map((r) => r.disciplineName)).toEqual(['Trail', 'Reining']);
+    expect(out.map((r) => r.classNumber)).toEqual([1, 2]);
+  });
+
+  it('keeps judges of one class together in their old order', () => {
+    const out = orderBySchedule(pd, [row('Reining', 'A'), row('Trail', 'A'), row('Reining', 'B'), row('Trail', 'B')]);
+    expect(out.map((r) => `${r.disciplineName}-${r.judgeName}`)).toEqual(['Trail-A', 'Trail-B', 'Reining-A', 'Reining-B']);
+  });
+
+  it('puts unscheduled classes last with no number', () => {
+    const out = orderBySchedule(pd, [row('Barrels', 'A'), row('Trail', 'A')]);
+    expect(out.map((r) => r.disciplineName)).toEqual(['Trail', 'Barrels']);
+    expect(out[1].classNumber).toBeNull();
+  });
+
+  it('with no Schedule keeps the old order and gives no numbers', () => {
+    const out = orderBySchedule({ disciplines: [] }, [row('Reining', 'A'), row('Trail', 'A')]);
+    expect(out.map((r) => r.disciplineName)).toEqual(['Reining', 'Trail']);
+    expect(out.every((r) => r.classNumber === null)).toBe(true);
+  });
+});

@@ -128,9 +128,13 @@ export function initializeResults(formData, settings = {}) {
 /**
  * Compute stats from classResults.
  */
-export function getResultsStats(classResults) {
-  const entries = Object.values(classResults || {});
-  const total = entries.length;
+export function getResultsStats(classResults, scheduledClasses = null) {
+  // With the schedule given, only scheduled classes count and every one of them is a class,
+  // even before any result is saved. Without it, count the saved results (old behaviour).
+  const entries = Array.isArray(scheduledClasses)
+    ? scheduledClasses.map((sc) => (classResults || {})[sc.itemId]).filter(Boolean)
+    : Object.values(classResults || {});
+  const total = Array.isArray(scheduledClasses) ? scheduledClasses.length : entries.length;
   const withData = entries.filter(e =>
     e.entries?.some(r => r.riderName?.trim() || r.horseName?.trim() || r.backNumber?.trim())
   ).length;

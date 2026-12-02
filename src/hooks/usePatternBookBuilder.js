@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
-import { computeFillPatch, BOOK_FILL_KEYS } from '@/lib/showBookSync';
+import { computeFillPatch, BOOK_FILL_KEYS, syncShowAndBook, withoutExtraClasses, isBookFrozen, computeScheduleChanges, applyScheduleToBook } from '@/lib/showBookSync';
+import { mergeLatestBookData, copyClassDayMaps } from '@/lib/mergeLatestBookData';
 import { pushDatesToLinked } from '@/lib/linkedDatePush';
 import { NOT_ARCHIVED_FILTER } from '@/lib/archivedProjects';
 import { useToast } from '@/components/ui/use-toast';
@@ -130,6 +131,13 @@ export const usePatternBookBuilder = (projectId) => {
   // form, so the next autosave inserted a SECOND book for the same show.
   // undefined = nothing set up yet; null = set up for a new, unsaved book.
   const initialisedForRef = useRef(undefined);
+  // The disciplines this session last loaded or saved. Before a save, anything the
+  // newest saved copy has changed in a class day that this session did NOT touch is
+  // kept (see mergeLatestBookData), so an old tab cannot wipe synced dates.
+  const loadedDisciplinesRef = useRef(null);
+  // A LOCKED book is not synced on its own. When the linked show's Schedule has moved
+  // class days since, they are listed here and only the show's owner can apply them.
+  const [scheduleUpdate, setScheduleUpdate] = useState(null); // { changes, showPd, canApply }
   const [disciplineLibrary, setDisciplineLibrary] = useState([]);
   const [associationsData, setAssociationsData] = useState([]);
   const [divisionsData, setDivisionsData] = useState({});
@@ -218,8 +226,48 @@ export const usePatternBookBuilder = (projectId) => {
 
             if (projectError) throw projectError;
             if (projectData && projectData.project_data) {
+              // Opening the builder pulls the linked show's class days and removes
+              // Timed / Additional classes from the book, so the book is never stale.
+              // A failed sync is not fatal: the book opens as it was saved.
+              const linkedShowId = projectData.project_data.linkedShowProjectId || projectData.project_data.linkedProjectId;
+              if (user && linkedShowId) {
+                try {
+                  const { data: showRow } = await supabase
+                    .from('projects')
+                    .select('id, project_name, project_data, user_id')
+                    .eq('id', linkedShowId)
+                    .maybeSingle();
+                  if (showRow && isBookFrozen(projectData.status)) {
+                    const changes = computeScheduleChanges(showRow.project_data, projectData.project_data);
+                    setScheduleUpdate(changes.length > 0
+                      ? { changes, showPd: showRow.project_data, canApply: showRow.user_id === user.id }
+                      : null);
+                  } else {
+                    setScheduleUpdate(null);
+                  }
+                  if (showRow) {
+                    const synced = await syncShowAndBook(
+                      supabase,
+                      showRow,
+                      { id: sanitizedProjectId, status: projectData.status, project_data: projectData.project_data },
+                      user.id,
+                    );
+                    projectData.project_data = synced.book.project_data;
+                  }
+                } catch (syncError) {
+                  console.error('Show/book sync on open failed:', syncError);
+                }
+              }
+              // Frozen books are not synced; still never show Timed / Additional classes in them.
+              if (Array.isArray(projectData.project_data.disciplines)) {
+                projectData.project_data = {
+                  ...projectData.project_data,
+                  disciplines: withoutExtraClasses(projectData.project_data.disciplines),
+                };
+              }
               // Migrate old Prelims/Finals format to new Go 1/Go 2 format
               const migratedData = migrateToGoFormat(projectData.project_data);
+              loadedDisciplinesRef.current = migratedData.disciplines || [];
               // The top-level `projects.status` column is the source of truth
               // for lock/publish state (Customer Portal writes to it directly).
               // Override any stale projectStatus inside the JSON blob so Step 8
@@ -591,12 +639,26 @@ export const usePatternBookBuilder = (projectId) => {
     // before state or the URL catch up.
 
     if (currentProjectId) {
-      // The dates this book had before this save, so a change can be pushed to the linked show.
+      // Read the newest saved copy: (1) the dates this book had before this save, so a
+      // change can be pushed to the linked show, and (2) class days written since this
+      // session loaded (sync or another tab), which this save must not erase.
+      const { data: prevRow } = await supabase.from('projects').select('project_data').eq('id', currentProjectId).maybeSingle();
       let oldDates = null;
       if (finalFormData.linkedProjectId) {
-        const { data: prevRow } = await supabase.from('projects').select('project_data').eq('id', currentProjectId).maybeSingle();
         oldDates = { startDate: prevRow?.project_data?.startDate || '', endDate: prevRow?.project_data?.endDate || '' };
       }
+      if (prevRow?.project_data) {
+        const { data: mergedData, changed } = mergeLatestBookData(prevRow.project_data, projectPayload.project_data, loadedDisciplinesRef.current);
+        if (changed) {
+          projectPayload.project_data = mergedData;
+          setFormData(prev => ({
+            ...prev,
+            syncBaseline: mergedData.syncBaseline,
+            disciplines: copyClassDayMaps(mergedData.disciplines, prev.disciplines),
+          }));
+        }
+      }
+      loadedDisciplinesRef.current = projectPayload.project_data.disciplines || [];
 
       const { error } = await supabase
         .from('projects')
@@ -782,7 +844,25 @@ export const usePatternBookBuilder = (projectId) => {
     });
   }, []);
 
+  // Show owner clicked "Update from Schedule" on a locked book.
+  const applyScheduleChanges = useCallback(async () => {
+    const bookId = boundProjectIdRef.current || sanitizedProjectId;
+    if (!scheduleUpdate?.canApply || !bookId) return false;
+    const res = await applyScheduleToBook(supabase, scheduleUpdate.showPd, bookId);
+    if (res.error) {
+      toast({ title: 'Could not update the book', description: res.error.message || 'Please try again.', variant: 'destructive' });
+      return false;
+    }
+    loadedDisciplinesRef.current = res.project_data.disciplines || [];
+    setFormData(prev => ({ ...prev, disciplines: res.project_data.disciplines || prev.disciplines, syncBaseline: res.project_data.syncBaseline }));
+    setScheduleUpdate(null);
+    toast({ title: 'Book updated from the Schedule', description: 'The class dates now match the Schedule. The book stays locked.' });
+    return true;
+  }, [scheduleUpdate, sanitizedProjectId, toast]);
+
   return {
+    scheduleUpdate,
+    applyScheduleChanges,
     step,
     setCurrentStep,
     nextStep,

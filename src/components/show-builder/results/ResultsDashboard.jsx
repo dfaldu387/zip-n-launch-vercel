@@ -41,7 +41,7 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   }, [completedRows, judgeMap]);
 
   const scheduledClasses = useMemo(() => getScheduledClasses(pd), [pd]);
-  const stats = useMemo(() => getResultsStats(classResults), [classResults]);
+  const stats = useMemo(() => getResultsStats(classResults, scheduledClasses), [classResults, scheduledClasses]);
 
   // Group by day and arena
   const byDay = useMemo(() => {

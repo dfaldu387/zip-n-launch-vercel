@@ -137,7 +137,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
         );
     };
     
-    export const ClassTabs = ({ pbbDiscipline, mergedDisciplines, setFormData, isOpenShowMode, formData, associationsData, divisionsData, isComplete, onAutoGroupComplete }) => {
+    export const ClassTabs = ({ pbbDiscipline, mergedDisciplines, setFormData, isOpenShowMode, formData, associationsData, divisionsData, isComplete, onAutoGroupComplete, groupingEnabled = true }) => {
         const [customDivisionName, setCustomDivisionName] = React.useState('');
         const [isCustomDivisionModalOpen, setIsCustomDivisionModalOpen] = React.useState(false);
         const [customDivisionAssocId, setCustomDivisionAssocId] = React.useState(null);
@@ -677,7 +677,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
             if (disciplineChanged || prevDisciplineIdRef.current === null) {
                 prevDisciplineIdRef.current = pbbDiscipline.id;
 
-                if (hasSelectedDivisions && hasScheduled && !isScoresheetOnly) {
+                if (groupingEnabled && hasSelectedDivisions && hasScheduled && !isScoresheetOnly) {
                     setActiveTab('grouping');
                 } else if (hasSelectedDivisions) {
                     setActiveTab('schedule');
@@ -697,7 +697,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                     </div>
                 )}
                 
-                <TabsList className="grid w-full grid-cols-3">
+                <TabsList className={cn('grid w-full', groupingEnabled ? 'grid-cols-3' : 'grid-cols-2')}>
                     <TabsTrigger
                         value="divisions"
                         className={cn(
@@ -721,6 +721,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                         {step2Complete && <CheckCircle2 className="ml-2 w-4 h-4" />}
                         {!hasSelectedDivisions && <AlertCircle className="ml-2 w-4 h-4" />}
                     </TabsTrigger>
+                    {groupingEnabled && (
                     <TabsTrigger
                         ref={groupingTabRef}
                         value="grouping"
@@ -736,6 +737,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                         {step3Complete && <CheckCircle2 className="ml-2 w-4 h-4" />}
                         {(!hasSelectedDivisions || isScoresheetOnly) && <AlertCircle className="ml-2 w-4 h-4" />}
                     </TabsTrigger>
+                    )}
                 </TabsList>
                 <TabsContent value="divisions" className="mt-2">
                     {isCustomOpenShowDiscipline ? (
@@ -1381,8 +1383,10 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                         setFormData={setFormData}
                         formData={formData}
                         associationsData={associationsData}
+                        groupingEnabled={groupingEnabled}
                     />
                 </TabsContent>
+                {groupingEnabled && (
                 <TabsContent
                     value="grouping"
                     className="mt-2"
@@ -1397,6 +1401,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                         onAutoGroupComplete={onAutoGroupComplete}
                     />
                 </TabsContent>
+                )}
             </Tabs>
         );
     };

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { HoverCard, HoverCardTrigger, HoverCardContent } from '@/components/ui/hover-card';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useToast } from '@/components/ui/use-toast';
+import { isScheduleComplete } from '@/lib/classCompletion';
 import { ClassTabs } from '@/components/pbb/ClassTabs';
 import { supabase } from '@/lib/supabaseClient';
 import { cn } from '@/lib/utils';
@@ -231,7 +232,7 @@ const isDisciplineComplete = (pbbDiscipline, isOpenShowMode, mergedDisciplines) 
 };
 
 
-const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMode, formData, associationsData, divisionsData, setFormData, isOpen, onDuplicate }) => {
+const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMode, formData, associationsData, divisionsData, setFormData, isOpen, onDuplicate, groupingEnabled = true }) => {
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: pbbDiscipline.id });
     const style = {
         transform: CSS.Transform.toString(transform),
@@ -283,12 +284,42 @@ const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMo
     }, [pbbDiscipline?.id, formData?.patternSelections]);
     
     const isComplete = useMemo(() => {
-        // Complete if any divisions are selected (Step 1)
+        // Needs classes selected (Step 1)...
         const hasAnyDivisions = allDisciplines.some(disc =>
             disc?.divisionOrder?.length > 0
         );
-        return hasAnyDivisions;
-    }, [allDisciplines]);
+        if (!hasAnyDivisions) return false;
+
+        // Schedule & Arena Setup does not group patterns (the Pattern Book does), so there
+        // "complete" means divisions picked and dated; Timed/Additional need no dates.
+        if (!groupingEnabled) return isScheduleComplete(allDisciplines);
+
+        // ...and, for a pattern class, every selected class sitting in a pattern group.
+        // (Score-sheet-only classes have no groups to build.) Without this a class
+        // showed "complete" while all its divisions were still in Ungrouped.
+        const isScoresheetOnly = allDisciplines.some(disc =>
+            disc && (disc.pattern_type === 'scoresheet_only' || (!disc.pattern && disc.scoresheet))
+        );
+        if (isScoresheetOnly) return true;
+
+        const grouped = new Set();
+        allDisciplines.forEach(disc => {
+            (disc?.patternGroups || []).forEach(g => {
+                (g?.divisions || []).forEach(d => {
+                    const id = typeof d === 'string' ? d : d?.id;
+                    const baseId = typeof d === 'string' ? d : d?.baseId;
+                    if (id) grouped.add(id);
+                    if (baseId) grouped.add(baseId);
+                });
+            });
+        });
+        return allDisciplines.every(disc =>
+            (disc?.divisionOrder || []).every(divId => {
+                const id = typeof divId === 'string' ? divId : divId?.id;
+                return !id || grouped.has(id);
+            })
+        );
+    }, [allDisciplines, groupingEnabled]);
 
     const getDivisionCounts = () => {
         // Get associations that this discipline belongs to (from merged disciplines)
@@ -497,6 +528,7 @@ const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMo
                         associationsData={associationsData}
                         divisionsData={divisionsData}
                         isComplete={isComplete}
+                        groupingEnabled={groupingEnabled}
                         onAutoGroupComplete={() => setOpenAccordion(null)}
                     />
                 </AccordionContent>
@@ -505,7 +537,9 @@ const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMo
     );
 };
 
-export const ClassConfiguration = ({ formData, setFormData, isOpenShowMode, associationsData, divisionsData }) => {
+// groupingEnabled: the Pattern Book groups patterns (tab 3). Schedule & Arena Setup passes false:
+// it only picks divisions and adds dates; grouping lives in the Pattern Book alone.
+export const ClassConfiguration = ({ formData, setFormData, isOpenShowMode, associationsData, divisionsData, groupingEnabled = true }) => {
     const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
     const [openAccordion, setOpenAccordion] = useState(null);
     const [activeDragId, setActiveDragId] = useState(null);
@@ -693,6 +727,7 @@ export const ClassConfiguration = ({ formData, setFormData, isOpenShowMode, asso
                                 setFormData={setFormData}
                                 isOpen={openAccordion}
                                 onDuplicate={handleDuplicateDiscipline}
+                                groupingEnabled={groupingEnabled}
                             />
                         );
                     })}

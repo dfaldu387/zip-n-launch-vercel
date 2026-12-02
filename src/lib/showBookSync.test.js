@@ -29,15 +29,31 @@ describe('computeClassDatePatch', () => {
         expect(next.disciplines[0].patternGroups).toEqual([{ id: 'g1', divisions: ['open'] }]);
     });
 
-    it('keeps a day the book was edited to', () => {
+    it('Schedule wins: a day the book was edited to is replaced by the Schedule day', () => {
         const first = computeClassDatePatch(show('2026-07-03'), book('2026-07-03'), {});
         const next = computeClassDatePatch(show('2026-07-04'), book('2026-07-09'), first.baseline);
-        expect(next.disciplines).toBeNull();
+        expect(next.disciplines[0].divisionDates.open).toBe('2026-07-04');
     });
 
-    it('does not replace a different day when there is no history', () => {
+    it('Schedule wins even when there is no history', () => {
         const next = computeClassDatePatch(show('2026-07-04'), book('2026-07-03'), {});
-        expect(next.disciplines).toBeNull();
+        expect(next.disciplines[0].divisionDates.open).toBe('2026-07-04');
+    });
+
+    it('a class the Schedule has no day for keeps the book day', () => {
+        const noDay = [{ id: 'reining', divisionOrder: ['open'], divisionDates: {}, divisionGos: {} }];
+        expect(computeClassDatePatch(noDay, book('2026-07-03'), {}).disciplines).toBeNull();
+    });
+
+    it('moves a class out of its group when the Schedule gives it another day', () => {
+        const two = (a, b) => [{
+            id: 'reining', divisionOrder: ['a', 'b'],
+            divisionDates: { a, b },
+            divisionGos: { a: { hasGo2: false, go1Date: a, go2Date: null }, b: { hasGo2: false, go1Date: b, go2Date: null } },
+            patternGroups: [{ id: 'g1', name: 'Group 1 — Jul 3', divisions: [{ id: 'a' }, { id: 'b' }] }],
+        }];
+        const next = computeClassDatePatch(two('2026-07-03', '2026-07-04'), two('2026-07-03', '2026-07-03'), {});
+        expect(next.disciplines[0].patternGroups[0].divisions.map((d) => d.id)).toEqual(['a']);
     });
 
     it('follows a Go 2 day too', () => {
@@ -156,5 +172,72 @@ describe('computeFillPatch', () => {
 
     it('survives missing objects', () => {
         expect(computeFillPatch(null, undefined, BOOK_FILL_KEYS)).toEqual({});
+    });
+});
+
+import { withoutExtraClasses, syncShowAndBook } from './showBookSync';
+
+describe('Timed / Additional classes stay out of the book', () => {
+    const reining = { id: 'reining', name: 'Reining', discipline_group: 'pattern', divisionOrder: ['open'] };
+    const wp = { id: 'wp', name: 'Western Pleasure', discipline_group: 'additional' };
+    const barrels = { id: 'br', name: 'Barrels', discipline_group: 'timed' };
+
+    it('withoutExtraClasses drops timed and additional', () => {
+        expect(withoutExtraClasses([reining, wp, barrels])).toEqual([reining]);
+    });
+
+    const fakeSupabase = (calls) => ({
+        from: () => ({ update: (payload) => ({ eq: async () => { calls.push(payload); return { error: null }; } }) }),
+    });
+
+    it('does not copy them from the show into an empty book', async () => {
+        const calls = [];
+        const show = { id: 's', user_id: 'u', project_data: { disciplines: [reining, wp, barrels] } };
+        const book = { id: 'b', status: 'Draft', project_data: {} };
+        const out = await syncShowAndBook(fakeSupabase(calls), show, book, 'u');
+        expect(out.book.project_data.disciplines).toEqual([reining]);
+    });
+
+    it('removes them from a book that already holds them', async () => {
+        const calls = [];
+        const show = { id: 's', user_id: 'u', project_data: { disciplines: [reining, wp] } };
+        const book = { id: 'b', status: 'Draft', project_data: { disciplines: [reining, wp, barrels] } };
+        const out = await syncShowAndBook(fakeSupabase(calls), show, book, 'u');
+        expect(out.book.project_data.disciplines).toEqual([reining]);
+    });
+});
+
+import { computeScheduleChanges, applyScheduleToBook } from './showBookSync';
+
+describe('Locked book: Schedule changes on request', () => {
+    const d = (a, b) => [{
+        id: 'wr', name: 'Western Riding', divisionOrder: ['a', 'b'],
+        divisionDates: { a, b },
+        divisionGos: { a: { hasGo2: false, go1Date: a, go2Date: null }, b: { hasGo2: false, go1Date: b, go2Date: null } },
+        patternGroups: [{ id: 'g1', name: 'Group 1 — Dec 5', divisions: [{ id: 'a', division: 'Amateur' }, { id: 'b', division: 'Open' }] }],
+    }];
+
+    it('lists the class days that differ', () => {
+        const changes = computeScheduleChanges({ disciplines: d('2026-12-06', '2026-12-05') }, { disciplines: d('2026-12-05', '2026-12-05') });
+        expect(changes).toEqual([{ discipline: 'Western Riding', className: 'Amateur', go: 1, from: '2026-12-05', to: '2026-12-06' }]);
+    });
+
+    it('lists nothing when the book matches', () => {
+        expect(computeScheduleChanges({ disciplines: d('2026-12-05', '2026-12-05') }, { disciplines: d('2026-12-05', '2026-12-05') })).toEqual([]);
+    });
+
+    it('applies the Schedule to the newest saved book and keeps the status', async () => {
+        const writes = [];
+        const supabase = {
+            from: () => ({
+                select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { project_data: { disciplines: d('2026-12-05', '2026-12-05'), status: 'x' } }, error: null }) }) }),
+                update: (payload) => ({ eq: async () => { writes.push(payload); return { error: null }; } }),
+            }),
+        };
+        const res = await applyScheduleToBook(supabase, { disciplines: d('2026-12-06', '2026-12-05') }, 'book1');
+        expect(res.project_data.disciplines[0].divisionDates.a).toBe('2026-12-06');
+        expect(res.project_data.disciplines[0].patternGroups[0].divisions.map((x) => x.id)).toEqual(['b']);
+        expect(writes).toHaveLength(1);
+        expect(writes[0].status).toBeUndefined();
     });
 });

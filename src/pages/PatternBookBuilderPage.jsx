@@ -69,6 +69,8 @@ const PatternBookBuilderPage = () => {
         refreshDisciplineLibrary,
         unlockSection,
         existingProjects,
+        scheduleUpdate,
+        applyScheduleChanges,
     } = usePatternBookBuilder(projectId);
 
     // Locked/Final pattern books are read-only. User must click
@@ -76,6 +78,14 @@ const PatternBookBuilderPage = () => {
     const isProjectLocked = ['Locked', 'Final', 'Lock & Approve Mode', 'Publication']
         .includes(formData.projectStatus);
     const isReadOnly = isPreviewMode || isJudgeViewMode || isProjectLocked;
+
+    // "2026-12-05" -> "Sat, Dec 5" (no timezone shift)
+    const prettyDay = (iso) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+        if (!m) return iso || '';
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+            .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    };
 
     const [isSaving, setIsSaving] = useState(false);
     const [isGenerateDialogOpen, setIsGenerateDialogOpen] = useState(false);
@@ -348,7 +358,7 @@ const PatternBookBuilderPage = () => {
 
         switch (currentStep) {
             case 1: return <Step1_Associations formData={formData} setFormData={setFormData} associationsData={associationsData} onShowTypeChange={handleShowTypeChange} isPBB={true} isReadOnly={isReadOnly} isLocked={isStep1Locked} onUnlock={() => setShowUnlockDialog(true)} existingProjects={existingProjects} />;
-            case 2: return <Step2_ClassesAndDivisions formData={formData} setFormData={setFormData} disciplineLibrary={disciplineLibrary} associationsData={associationsData} isReadOnly={isReadOnly} showTimedAdditional={true} keepExtrasSeparate={true} onRefreshDisciplines={refreshDisciplineLibrary} />;
+            case 2: return <Step2_ClassesAndDivisions formData={formData} setFormData={setFormData} disciplineLibrary={disciplineLibrary} associationsData={associationsData} isReadOnly={isReadOnly} showTimedAdditional={false} keepExtrasSeparate={true} onRefreshDisciplines={refreshDisciplineLibrary} />;
             case 3: return (
                 <>
                     <CardHeader className="pb-3">
@@ -396,6 +406,24 @@ const PatternBookBuilderPage = () => {
                             <div className="mb-4 flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
                                 <Lock className="h-4 w-4 flex-shrink-0" />
                                 <span>This {formData.projectStatus === 'Final' ? 'published' : 'locked'} pattern book is read-only. Every step is view-only — unlock it on Step 8 (Save &amp; Manage) to edit.</span>
+                            </div>
+                        )}
+                        {isProjectLocked && scheduleUpdate?.changes?.length > 0 && (
+                            <div className="mb-4 rounded-md border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-100">
+                                <p className="font-semibold">The Schedule has changed since this book was locked.</p>
+                                <ul className="mt-2 space-y-1 text-xs">
+                                    {scheduleUpdate.changes.slice(0, 12).map((c, i) => (
+                                        <li key={i}>
+                                            {c.discipline} · {c.className}{c.go === 2 ? ' (Go 2)' : ''}: {prettyDay(c.from) || 'no date'} → <strong>{prettyDay(c.to)}</strong>
+                                        </li>
+                                    ))}
+                                    {scheduleUpdate.changes.length > 12 && <li>…and {scheduleUpdate.changes.length - 12} more</li>}
+                                </ul>
+                                {scheduleUpdate.canApply ? (
+                                    <Button size="sm" className="mt-3" onClick={applyScheduleChanges}>Update book from Schedule</Button>
+                                ) : (
+                                    <p className="mt-2 text-xs">Only the show owner can update this locked book from the Schedule.</p>
+                                )}
                             </div>
                         )}
                         <Card className={`glass-effect ${isReadOnly ? 'opacity-75' : ''}`}>

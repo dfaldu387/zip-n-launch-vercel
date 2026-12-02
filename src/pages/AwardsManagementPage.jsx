@@ -26,6 +26,7 @@ import { stampModuleStatusOnSave, isWizardReadOnly } from '@/lib/moduleStatusSer
 import { ModuleLockGuard } from '@/components/shared/ModuleLockGuard';
 import { v4 as uuidv4 } from 'uuid';
 import { useToast } from '@/components/ui/use-toast';
+import { attachSchedule, resultForClass, migrateClassAwards } from '@/lib/awardsSchedule';
 
 // ── Constants ──
 
@@ -59,6 +60,8 @@ function getClassesFromShow(pd) {
             const name = disc.divisionPrintTitles?.[divId] || parseDivisionId(divId).divisionName;
             classes.push({
                 id: divId,
+                // Awards are saved per discipline + division (the same division id exists in every discipline).
+                key: disc.id != null ? `${disc.id}::${divId}` : divId,
                 name,
                 discipline: disc.name,
                 source: 'structure',
@@ -157,6 +160,7 @@ const ClassAwardsCard = ({ cls, awards, onChange, onCopyToAll, onClearAwards }) 
             <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
                     <Trophy className="h-3.5 w-3.5 text-primary" />
+                    {cls.classNumber != null && <span className="font-bold text-primary text-sm">#{cls.classNumber}</span>}
                     <span className="font-medium text-sm">{cls.name}</span>
                     {cls.discipline && <Badge variant="outline" className="text-[10px]">{cls.discipline}</Badge>}
                 </div>
@@ -183,10 +187,10 @@ const ClassAwardsCard = ({ cls, awards, onChange, onCopyToAll, onClearAwards }) 
                 </Button>
                 {classAwards.length > 0 && (
                     <>
-                        <Button variant="ghost" size="sm" className="text-xs h-6 text-blue-600 hover:text-blue-700 hover:bg-blue-50" onClick={() => onCopyToAll(cls.id)}>
+                        <Button variant="ghost" size="sm" className="text-xs h-6 text-blue-600 hover:text-blue-700 hover:bg-blue-50" onClick={() => onCopyToAll(cls.key)}>
                             <Copy className="h-3 w-3 mr-1" /> Copy to All Empty
                         </Button>
-                        <Button variant="ghost" size="sm" className="text-xs h-6 text-destructive hover:bg-destructive/10" onClick={() => onClearAwards(cls.id)}>
+                        <Button variant="ghost" size="sm" className="text-xs h-6 text-destructive hover:bg-destructive/10" onClick={() => onClearAwards(cls.key)}>
                             <Trash2 className="h-3 w-3 mr-1" /> Clear All
                         </Button>
                     </>
@@ -352,11 +356,13 @@ const HighPointSection = ({ awards, onChange }) => {
 
 const AwardsDashboard = ({ show, onSave, isSaving }) => {
     const pd = show.project_data || {};
-    const classes = useMemo(() => getClassesFromShow(pd), [pd]);
+    // Class number + order come only from the Schedule Layout (same as Results and the Scoring Portal).
+    const classes = useMemo(() => attachSchedule(pd, getClassesFromShow(pd)), [pd]);
     const { toast } = useToast();
 
     // Load existing awards data or initialize empty
-    const [classAwardsMap, setClassAwardsMap] = useState(() => pd.awardsManagement?.classAwards || {});
+    // Old saves used the division id alone (shared by every discipline); copy them over per discipline.
+    const [classAwardsMap, setClassAwardsMap] = useState(() => migrateClassAwards(pd.awardsManagement?.classAwards || {}, classes));
     const [specialAwards, setSpecialAwards] = useState(() => pd.awardsManagement?.specialAwards || []);
     const [highPointAwards, setHighPointAwards] = useState(() => pd.awardsManagement?.highPointAwards || []);
     const [searchTerm, setSearchTerm] = useState('');
@@ -374,9 +380,9 @@ const AwardsDashboard = ({ show, onSave, isSaving }) => {
         let copiedCount = 0;
         const newMap = { ...classAwardsMap };
         for (const cls of classes) {
-            if (cls.id === sourceClassId) continue;
-            if (newMap[cls.id]?.length > 0) continue; // skip classes that already have awards
-            newMap[cls.id] = sourceAwards.map(a => ({ ...a, id: uuidv4(), winner: '' }));
+            if (cls.key === sourceClassId) continue;
+            if (newMap[cls.key]?.length > 0) continue; // skip classes that already have awards
+            newMap[cls.key] = sourceAwards.map(a => ({ ...a, id: uuidv4(), winner: '' }));
             copiedCount++;
         }
         setClassAwardsMap(newMap);
@@ -392,10 +398,10 @@ const AwardsDashboard = ({ show, onSave, isSaving }) => {
     const autoGenerate = useCallback(() => {
         const newMap = {};
         for (const cls of classes) {
-            if (classAwardsMap[cls.id]?.length > 0) {
-                newMap[cls.id] = classAwardsMap[cls.id]; // keep existing
+            if (classAwardsMap[cls.key]?.length > 0) {
+                newMap[cls.key] = classAwardsMap[cls.key]; // keep existing
             } else {
-                newMap[cls.id] = DEFAULT_CLASS_AWARDS.map(a => ({ ...a, id: uuidv4(), winner: '' }));
+                newMap[cls.key] = DEFAULT_CLASS_AWARDS.map(a => ({ ...a, id: uuidv4(), winner: '' }));
             }
         }
         setClassAwardsMap(newMap);
@@ -422,29 +428,23 @@ const AwardsDashboard = ({ show, onSave, isSaving }) => {
         let populated = 0;
         const newMap = { ...classAwardsMap };
 
-        // Results are keyed by showBill classBox item.id
-        // Awards are keyed by divisionId — we need to match via class name/number
-        for (const [resultId, result] of Object.entries(results)) {
-            if (result.status !== 'final') continue;
+        // Results are keyed by the Schedule box (itemId); Awards by divisionId. Each class
+        // knows its Schedule box, so look the result up by that (old id / name match is the fallback).
+        for (const cls of classes) {
+            const result = resultForClass(results, cls);
+            if (!result || result.status !== 'final') continue;
 
-            // Try to find matching award entries by class name or number
-            for (const cls of classes) {
-                const matchByName = cls.name === result.className;
-                const matchById = cls.id === resultId;
-                if (!matchByName && !matchById) continue;
+            const awards = newMap[cls.key];
+            if (!awards || awards.length === 0) continue;
 
-                const awards = newMap[cls.id];
-                if (!awards || awards.length === 0) continue;
-
-                for (const award of awards) {
-                    if (award.winner) continue; // don't overwrite existing winners
-                    const placementNum = parseInt(award.placement);
-                    if (isNaN(placementNum)) continue;
-                    const entry = result.entries?.find(e => e.placing === placementNum && e.riderName?.trim());
-                    if (entry) {
-                        award.winner = entry.horseName ? `${entry.riderName} / ${entry.horseName}` : entry.riderName;
-                        populated++;
-                    }
+            for (const award of awards) {
+                if (award.winner) continue; // don't overwrite existing winners
+                const placementNum = parseInt(award.placement);
+                if (isNaN(placementNum)) continue;
+                const entry = result.entries?.find(e => e.placing === placementNum && e.riderName?.trim());
+                if (entry) {
+                    award.winner = entry.horseName ? `${entry.riderName} / ${entry.horseName}` : entry.riderName;
+                    populated++;
                 }
             }
         }
@@ -555,10 +555,10 @@ const AwardsDashboard = ({ show, onSave, isSaving }) => {
                         <div className="space-y-3">
                             {filteredClasses.map(cls => (
                                 <ClassAwardsCard
-                                    key={cls.id}
+                                    key={cls.key}
                                     cls={cls}
-                                    awards={classAwardsMap[cls.id]}
-                                    onChange={(newAwards) => setClassAwardsMap(prev => ({ ...prev, [cls.id]: newAwards }))}
+                                    awards={classAwardsMap[cls.key]}
+                                    onChange={(newAwards) => setClassAwardsMap(prev => ({ ...prev, [cls.key]: newAwards }))}
                                     onCopyToAll={copyAwardsToAll}
                                     onClearAwards={clearClassAwards}
                                 />

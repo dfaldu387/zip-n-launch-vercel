@@ -13,6 +13,7 @@ import React, { useState, useMemo } from 'react';
     import { Calendar } from '@/components/ui/calendar';
     import { format } from 'date-fns';
     import { parseLocalDate } from '@/lib/utils';
+    import { reconcileGroupDates } from '@/lib/reconcileGroupDates';
 
     const SortableDivisionItem = ({
         divisionIdentifier,
@@ -156,7 +157,7 @@ import React, { useState, useMemo } from 'react';
         );
     };
 
-    export const ScheduleOrganizer = ({ pbbDiscipline, setFormData, formData, associationsData }) => {
+    export const ScheduleOrganizer = ({ pbbDiscipline, setFormData, formData, associationsData, groupingEnabled = true }) => {
         const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
         const [selectedDivisions, setSelectedDivisions] = useState([]);
         const [go1DateForPopover, setGo1DateForPopover] = useState(null);
@@ -270,7 +271,8 @@ import React, { useState, useMemo } from 'react';
                             // and downstream consumers see the assigned date.
                             newDivisionDates[divId] = dateString;
                         });
-                        return { ...disc, divisionGos: newDivisionGos, divisionDates: newDivisionDates };
+                        // A group holds one day: classes moved to another day leave it.
+                        return reconcileGroupDates({ ...disc, divisionGos: newDivisionGos, divisionDates: newDivisionDates }).discipline;
                     }
                     return disc;
                 });
@@ -297,7 +299,7 @@ import React, { useState, useMemo } from 'react';
                                 };
                             }
                         });
-                        return { ...disc, divisionGos: newDivisionGos };
+                        return reconcileGroupDates({ ...disc, divisionGos: newDivisionGos }).discipline;
                     }
                     return disc;
                 });
@@ -577,7 +579,9 @@ import React, { useState, useMemo } from 'react';
                     <div className="flex items-center gap-2 p-2.5 rounded-md bg-green-50 border border-green-200 dark:bg-green-900/20 dark:border-green-800 animate-in fade-in duration-300">
                         <Check className="h-4 w-4 text-green-600 dark:text-green-400 flex-shrink-0" />
                         <p className="text-xs text-green-700 dark:text-green-300">
-                            All dates assigned. You can now proceed to <span className="font-semibold">Tab 3 — Group Patterns</span> to organize divisions into pattern groups.
+                            {groupingEnabled
+                                ? <>All dates assigned. You can now proceed to <span className="font-semibold">Tab 3 — Group Patterns</span> to organize divisions into pattern groups.</>
+                                : <>All dates assigned. Patterns are grouped later, in the Pattern Book Builder.</>}
                         </p>
                     </div>
                 )}

@@ -1,0 +1,23 @@
+import { describe, it, expect } from 'vitest';
+import { getResultsStats } from './resultsUtils';
+
+describe('getResultsStats with the schedule', () => {
+    const scheduled = [{ itemId: 'a' }, { itemId: 'b' }, { itemId: 'c' }];
+
+    it('counts every scheduled class even before results are saved', () => {
+        expect(getResultsStats({}, scheduled)).toMatchObject({ total: 3, withData: 0, finalized: 0, percentComplete: 0 });
+    });
+
+    it('counts finalized and typed classes among the scheduled ones', () => {
+        const results = {
+            a: { status: 'final', entries: [{ riderName: 'Sam' }] },
+            b: { status: 'pending', entries: [{ riderName: 'Jo' }] },
+            gone: { status: 'final', entries: [{ riderName: 'Old' }] }, // no longer scheduled
+        };
+        expect(getResultsStats(results, scheduled)).toMatchObject({ total: 3, withData: 2, finalized: 1, percentComplete: 33 });
+    });
+
+    it('keeps the old behaviour without a schedule', () => {
+        expect(getResultsStats({ a: { status: 'final', entries: [] } }).total).toBe(1);
+    });
+});

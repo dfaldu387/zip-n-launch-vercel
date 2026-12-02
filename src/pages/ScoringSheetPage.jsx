@@ -14,6 +14,7 @@ import ScoringTypeComingSoon from '@/components/scoring/ScoringTypeComingSoon';
 import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
 import { LIVE_SAMPLE_MANEUVERS } from '@/lib/scoringLive';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
+import { maneuversForRow } from '@/lib/scoringPatternManeuvers';
 import { formatSheetDate, formatScore, SAMPLE_MANEUVERS, DEFAULT_RULES } from '@/lib/scoringSheetInfo';
 
 /**
@@ -24,8 +25,10 @@ const ScoringSheetPage = () => {
   const { showId } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { isLoading, show, rows } = useShowScoringClasses(showId);
+  const { isLoading, show, book, rows } = useShowScoringClasses(showId);
   const [rules, setRules] = useState(null);
+  // Real steps of the pattern chosen for this class (D4). null = none found, keep the sample list.
+  const [patternSteps, setPatternSteps] = useState(null);
   const [rulesLoading, setRulesLoading] = useState(false);
   // Per-class maneuver override (null = follow the discipline) and whether scoring has started.
   const [classOff, setClassOff] = useState(null);
@@ -70,6 +73,14 @@ const ScoringSheetPage = () => {
   }, [sheet?.key, sheet?.disciplineId, sheet?.associationId, sheet?.disciplineName]);
 
   useEffect(() => {
+    if (!sheet?.key || !book?.project_data) { setPatternSteps(null); return undefined; }
+    let cancelled = false;
+    maneuversForRow(supabase, book.project_data, sheet).then((steps) => { if (!cancelled) setPatternSteps(steps); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet?.key, book?.id]);
+
+  useEffect(() => {
     if (!sheet?.key) { setClassOff(null); setHasEntries(false); return undefined; }
     let cancelled = false;
     (async () => {
@@ -101,7 +112,8 @@ const ScoringSheetPage = () => {
       isOverride={classOff !== null} locked={hasEntries} onChanged={setClassOff} />
   ) : null;
   const liveManeuvers = typedManeuvers.length > 0 ? typedManeuvers : LIVE_SAMPLE_MANEUVERS;
-  const sheetManeuvers = finalOn ? [...SAMPLE_MANEUVERS, effective.final_maneuver.label] : SAMPLE_MANEUVERS;
+  const generalBase = patternSteps || SAMPLE_MANEUVERS;
+  const sheetManeuvers = finalOn ? [...generalBase, effective.final_maneuver.label] : generalBase;
 
   return (
     <>
@@ -142,9 +154,15 @@ const ScoringSheetPage = () => {
 
               {sheetType === 'general' ? (
                 <>
-                  <p className="mb-2 text-xs text-muted-foreground">
-                    The maneuver names are a sample list for now. They will come from the pattern.
-                  </p>
+                  {patternSteps ? (
+                    <p className="mb-2 text-xs text-muted-foreground">
+                      The maneuvers are the steps of the pattern chosen for this class.
+                    </p>
+                  ) : (
+                    <p className="mb-2 rounded bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      No pattern steps found for this class. Showing a sample list.
+                    </p>
+                  )}
                   <ScoringHorseList showId={showId} sheetKey={sheet.key} rules={effective} maneuvers={sheetManeuvers} />
                 </>
               ) : sheetType === 'notes' ? (

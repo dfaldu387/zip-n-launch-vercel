@@ -164,7 +164,7 @@ const ShowScoringPortalPage = () => {
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left">
                   <tr>
-                    <th className="px-3 py-2">#</th>
+                    <th className="px-3 py-2" title="Class number from the Schedule Layout">Class #</th>
                     <th className="px-3 py-2">Association</th>
                     <th className="px-3 py-2">Discipline</th>
                     <th className="px-3 py-2">Division</th>
@@ -187,7 +187,7 @@ const ShowScoringPortalPage = () => {
                     return (
                       <React.Fragment key={r.key}>
                         <tr className="cursor-pointer border-t hover:bg-muted/40" onClick={() => open(r)}>
-                          <td className="px-3 py-3 text-muted-foreground">{i + 1}</td>
+                          <td className="px-3 py-3 text-muted-foreground">{r.classNumber != null ? r.classNumber : '—'}</td>
                           <td className="px-3 py-3">{r.associationId || '—'}</td>
                           <td className="px-3 py-3">{r.disciplineName}</td>
                           <td className="px-3 py-3">{r.divisionName}</td>

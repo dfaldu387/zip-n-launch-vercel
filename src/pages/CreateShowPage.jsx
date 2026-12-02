@@ -172,7 +172,7 @@ const CreateShowPage = () => {
                                     <div key={currentStep}>
                                         <CardHeader className="pb-3">
                                             <CardTitle className="text-xl">Step 3: Configure Classes</CardTitle>
-                                            <CardDescription className="text-sm">Drag to reorder, expand to configure divisions, and group patterns for each class.</CardDescription>
+                                            <CardDescription className="text-sm">Drag to reorder, expand to pick the divisions and add dates for each class. Patterns are grouped in the Pattern Book Builder.</CardDescription>
                                         </CardHeader>
                                         <CardContent>
                                             <ClassConfiguration
@@ -182,6 +182,7 @@ const CreateShowPage = () => {
                                                 associationsData={associationsData}
                                                 divisionsData={divisionsData}
                                                 isReadOnly={isReadOnly}
+                                                groupingEnabled={false}
                                             />
                                         </CardContent>
                                     </div>

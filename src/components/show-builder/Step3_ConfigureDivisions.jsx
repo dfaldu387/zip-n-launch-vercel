@@ -16,6 +16,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { v4 as uuidv4 } from 'uuid';
 import { cn } from '@/lib/utils';
 import ClassPalette from '@/components/show-builder/show-bill/ClassPalette';
+import { classesOffDay, shortDay } from '@/lib/layoutDayCheck';
 import {
     initializeShowBill,
     getAllClassItems,
@@ -29,7 +30,7 @@ import {
 const MAX_UNDO = 50;
 
 // ─── Compact sortable class card inside an arena ────────────────
-const SortableClassCard = ({ item, allClassItems, associationsData, onRemove, onUpdateTitle, onAddSecondGo, isSelected, onToggleSelection, isLocked, onToggleLock }) => {
+const SortableClassCard = ({ item, allClassItems, associationsData, dayDate, onRemove, onUpdateTitle, onAddSecondGo, isSelected, onToggleSelection, isLocked, onToggleLock }) => {
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
         id: item.id,
         data: { origin: 'arena', item },
@@ -45,6 +46,8 @@ const SortableClassCard = ({ item, allClassItems, associationsData, onRemove, on
 
     const classDetails = (item.classes || []).map(cid => allClassItems.find(c => c.id === cid || c.divisionId === cid)).filter(Boolean);
     const firstAssoc = classDetails[0] && associationsData?.find(a => a.id === classDetails[0].assocId);
+    // Warn only: the planner's order is never changed for them.
+    const offDay = classesOffDay(classDetails, dayDate);
 
     const handleStartEdit = () => {
         setEditValue(item.title || '');
@@ -73,7 +76,7 @@ const SortableClassCard = ({ item, allClassItems, associationsData, onRemove, on
             ref={setNodeRef}
             style={style}
             className={cn(
-                'group flex items-center gap-1.5 p-1.5 border-2 rounded touch-none text-sm',
+                'group flex flex-wrap items-center gap-1.5 p-1.5 border-2 rounded touch-none text-sm',
                 isLocked ? 'bg-amber-50/80 border-amber-300 dark:bg-amber-950/20 dark:border-amber-700' : 'bg-blue-50/80 border-blue-300 dark:bg-blue-950/30 dark:border-blue-700',
                 isDragging && 'opacity-40',
                 isSelected && 'ring-2 ring-primary',
@@ -152,6 +155,14 @@ const SortableClassCard = ({ item, allClassItems, associationsData, onRemove, on
             >
                 <X className="h-3 w-3 text-destructive" />
             </button>
+            {offDay.length > 0 && (
+                <p className="basis-full flex items-start gap-1 rounded bg-amber-100 px-2 py-1 text-xs text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" />
+                    <span>
+                        Class date {offDay.map((o) => o.dates.map(shortDay).join(' / ')).join('; ')}, but this box is on {shortDay(dayDate)}.
+                    </span>
+                </p>
+            )}
         </div>
     );
 };
@@ -391,6 +402,7 @@ const ArenaContainer = ({ arena, dayId, dayDate, allClassItems, associationsData
                                                     item={item}
                                                     allClassItems={allClassItems}
                                                     associationsData={associationsData}
+                                                    dayDate={dayDate}
                                                     onRemove={onRemoveItem}
                                                     onUpdateTitle={onUpdateTitle}
                                                     onAddSecondGo={onAddSecondGo}

@@ -1,3 +1,5 @@
+import { reconcileGroupDates } from '@/lib/reconcileGroupDates';
+
 // Fill-empty sync between a horse show and its linked pattern book.
 //
 // Robert's rule: the two should "start naturally filling" each other, in both
@@ -86,6 +88,13 @@ export const computeSyncPatch = (source, target, keys, baseline = {}, fillOnlyKe
   return { patch, baseline: nextBaseline };
 };
 
+// Timed and Additional Performance classes (Barrels, Western Pleasure...) live in the
+// SHOW only. They have no pattern or score sheet, so the book must never hold them.
+const EXTRA_CLASS_GROUPS = ['timed', 'additional'];
+export const isExtraClassDiscipline = (d) => EXTRA_CLASS_GROUPS.includes(d?.discipline_group);
+export const withoutExtraClasses = (disciplines) =>
+  (Array.isArray(disciplines) ? disciplines.filter((d) => !isExtraClassDiscipline(d)) : disciplines);
+
 const divisionIdOf = (d) => (typeof d === 'string' ? d : (d?.id ?? d?.division ?? null));
 
 /**
@@ -136,20 +145,81 @@ export const computeClassDatePatch = (showDisciplines, bookDisciplines, baseline
         nextBaseline[mapKey] = sHash;
         return;
       }
-      if (bookEmpty || (baseline[mapKey] && bHash === baseline[mapKey])) {
-        if (s.go !== null) divisionGos = { ...(divisionGos || {}), [classId]: s.go };
-        if (s.date !== null) divisionDates = { ...(divisionDates || {}), [classId]: s.date };
-        nextBaseline[mapKey] = sHash;
-        discChanged = true;
-      }
+      // The Schedule owns class days: when both sides hold a day and they differ,
+      // the book follows the Schedule. (A class the Schedule has no day for is
+      // skipped above, so a day typed only in the book is never erased.)
+      if (s.go !== null) divisionGos = { ...(divisionGos || {}), [classId]: s.go };
+      if (s.date !== null) divisionDates = { ...(divisionDates || {}), [classId]: s.date };
+      nextBaseline[mapKey] = sHash;
+      discChanged = true;
     });
 
     if (!discChanged) return book;
     changed = true;
-    return { ...book, divisionGos, divisionDates };
+    // Groups hold one day each: classes that moved to another day leave their group.
+    return reconcileGroupDates({ ...book, divisionGos, divisionDates }).discipline;
   });
 
   return { disciplines: changed ? nextDisciplines : null, baseline: nextBaseline };
+};
+
+/**
+ * What a frozen (locked) book would change if it followed the Schedule: one entry per
+ * class day that differs, { discipline, className, go, from, to }. Empty when the book
+ * already matches. Reading only; nothing is written.
+ */
+export const computeScheduleChanges = (showPd, bookPd) => {
+  const showDisciplines = withoutExtraClasses(showPd?.disciplines);
+  const { disciplines } = computeClassDatePatch(showDisciplines, bookPd?.disciplines, {});
+  if (!disciplines) return [];
+  const changes = [];
+  (bookPd.disciplines || []).forEach((old, i) => {
+    const next = disciplines[i];
+    if (!next || next === old) return;
+    const labelOf = (classId) => {
+      for (const g of (old.patternGroups || [])) {
+        const hit = (g.divisions || []).find((d) => (typeof d === 'object' ? (d.baseId || d.id) : d) === classId);
+        if (hit && typeof hit === 'object' && hit.division) {
+          // "Amateur - Amateur" -> "Amateur"
+          const parts = String(hit.division).split(' - ').map((p) => p.trim());
+          return parts.filter((p, idx) => parts.indexOf(p) === idx).join(' - ');
+        }
+      }
+      return classId;
+    };
+    const ids = new Set([...Object.keys(next.divisionGos || {}), ...Object.keys(next.divisionDates || {})]);
+    ids.forEach((classId) => {
+      [1, 2].forEach((go) => {
+        const key = go === 1 ? 'go1Date' : 'go2Date';
+        const from = (old.divisionGos?.[classId]?.[key]) ?? (go === 1 ? old.divisionDates?.[classId] : null) ?? null;
+        const to = (next.divisionGos?.[classId]?.[key]) ?? (go === 1 ? next.divisionDates?.[classId] : null) ?? null;
+        if (from !== to && to) changes.push({ discipline: old.name || old.id, className: labelOf(classId), go, from, to });
+      });
+    });
+  });
+  return changes;
+};
+
+/**
+ * Apply the Schedule's class days to a frozen book, on the show owner's request.
+ * Reads the newest saved book first, writes only its disciplines and sync record,
+ * and leaves status (Locked) alone. Returns { error } or { project_data }.
+ */
+export const applyScheduleToBook = async (supabase, showPd, bookId) => {
+  const { data: row, error: readError } = await supabase.from('projects').select('project_data').eq('id', bookId).maybeSingle();
+  if (readError || !row?.project_data) return { error: readError || new Error('Book not found') };
+  const bookPd = row.project_data;
+  const baseline = (bookPd.syncBaseline || {}).classDates || {};
+  const { disciplines, baseline: nextBaseline } = computeClassDatePatch(withoutExtraClasses(showPd?.disciplines), bookPd.disciplines, baseline);
+  if (!disciplines) return { project_data: bookPd };
+  const merged = {
+    ...bookPd,
+    disciplines,
+    syncBaseline: { ...(bookPd.syncBaseline || {}), classDates: nextBaseline },
+  };
+  const { error } = await supabase.from('projects').update({ project_data: merged }).eq('id', bookId);
+  if (error) return { error };
+  return { project_data: merged };
 };
 
 /** A locked or published book is frozen: sync does not touch it. */
@@ -172,22 +242,29 @@ export const syncShowAndBook = async (supabase, show, book, userId) => {
 
   // Both directions are computed from the rows as loaded, so one run cannot
   // bounce a value back and forth.
-  const toBook = computeSyncPatch(showPd, bookPd, BOOK_FILL_KEYS, (bookPd.syncBaseline || {}).fromShow || {});
+  // The book only ever receives the show's pattern/score-sheet classes.
+  const showForBook = { ...showPd, disciplines: withoutExtraClasses(showPd.disciplines) };
+  const toBook = computeSyncPatch(showForBook, bookPd, BOOK_FILL_KEYS, (bookPd.syncBaseline || {}).fromShow || {});
   const toShow = computeSyncPatch(bookPd, showPd, SHOW_FILL_KEYS, (showPd.syncBaseline || {}).fromBook || {});
 
   if (!isBookFrozen(book.status)) {
     // Class days: only when the disciplines were not just filled wholesale above.
     const classDates = toBook.patch.disciplines
       ? { disciplines: null, baseline: (bookPd.syncBaseline || {}).classDates || {} }
-      : computeClassDatePatch(showPd.disciplines, bookPd.disciplines, (bookPd.syncBaseline || {}).classDates || {});
+      : computeClassDatePatch(showForBook.disciplines, bookPd.disciplines, (bookPd.syncBaseline || {}).classDates || {});
     const baselineChanged =
       !sameJson(toBook.baseline, (bookPd.syncBaseline || {}).fromShow || {})
       || !sameJson(classDates.baseline, (bookPd.syncBaseline || {}).classDates || {});
-    if (Object.keys(toBook.patch).length > 0 || classDates.disciplines || baselineChanged) {
+    // Books made before this rule may already hold Timed / Additional classes: remove them.
+    const baseDisciplines = classDates.disciplines || bookPd.disciplines;
+    const hasExtras = Array.isArray(baseDisciplines) && baseDisciplines.some(isExtraClassDiscipline);
+    const cleanedDisciplines = hasExtras ? withoutExtraClasses(baseDisciplines) : null;
+    if (Object.keys(toBook.patch).length > 0 || classDates.disciplines || cleanedDisciplines || baselineChanged) {
       const merged = {
         ...bookPd,
         ...toBook.patch,
         ...(classDates.disciplines ? { disciplines: classDates.disciplines } : {}),
+        ...(cleanedDisciplines ? { disciplines: cleanedDisciplines } : {}),
         syncBaseline: {
           ...(bookPd.syncBaseline || {}),
           fromShow: toBook.baseline,

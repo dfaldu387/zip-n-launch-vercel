@@ -321,6 +321,17 @@ export const Step6_Preview = ({ formData, setFormData, isEducationMode, stepNumb
       });
   }, [formData.disciplines]);
   
+  // Pattern disciplines that have classes but no grouped class, so the list above
+  // leaves them out. Say so, instead of letting them vanish without a reason.
+  const hiddenDisciplines = useMemo(() => {
+    const shownIds = new Set(allDisciplines.map(d => d.id));
+    return (formData.disciplines || []).filter(d =>
+      !shownIds.has(d.id)
+      && (d.pattern || d.scoresheet)
+      && Array.isArray(d.divisionOrder) && d.divisionOrder.length > 0
+    );
+  }, [formData.disciplines, allDisciplines]);
+
   // Keep separate lists for pattern fetching logic
   const patternDisciplines = useMemo(() => {
     return allDisciplines.filter(d => d.hasPattern);
@@ -1096,7 +1107,19 @@ export const Step6_Preview = ({ formData, setFormData, isEducationMode, stepNumb
               </Button>
             )}
           </div>
-          
+
+          {hiddenDisciplines.length > 0 && (
+            <div className="mb-3 p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs">
+              <strong>Not shown here because their classes are not grouped yet:</strong>{' '}
+              {hiddenDisciplines.map(d => d.name).join(', ')}.
+              {onGoToStep && (
+                <button type="button" className="ml-1 underline font-medium" onClick={() => onGoToStep(3)}>
+                  Go to Step 3 to group them
+                </button>
+              )}
+            </div>
+          )}
+
           {allDisciplines.length > 0 ? (
             <div className="space-y-2">
               {allDisciplines.map((pbbDiscipline) => {
