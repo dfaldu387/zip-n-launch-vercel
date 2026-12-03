@@ -51,6 +51,7 @@ import { DndContext, DragOverlay, PointerSensor, TouchSensor, useSensor, useSens
 import { CSS } from '@dnd-kit/utilities';
 import PatternBookDownloadDialog from '@/components/PatternBookDownloadDialog';
 import { EventCard, getComputedStatus } from '@/components/events/EventCard';
+import { toLibraryPatternId, patternSelectionStatus, isAwaitingPattern, AWAITING_PATTERN_LABELS } from '@/lib/patternEntryStatus';
 
 // The cover photo is picked server-side now, in list_public_events().
 
@@ -628,42 +629,12 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                 }
             }
             
-            // Extract numeric pattern ID from various formats
-            // First check if we stored numericId directly
-            let numericPatternId = pattern.numericId || null;
-            
-            // If not, try to extract from pattern.id
-            if (!numericPatternId && pattern.id) {
-                if (typeof pattern.id === 'number') {
-                    numericPatternId = pattern.id;
-                } else if (typeof pattern.id === 'string') {
-                    // Handle formats like "pattern-1-ALL" or "123"
-                    if (pattern.id.includes('-')) {
-                        const match = pattern.id.match(/\d+/);
-                        if (match) {
-                            numericPatternId = parseInt(match[0]);
-                        }
-                    } else if (!isNaN(parseInt(pattern.id))) {
-                        numericPatternId = parseInt(pattern.id);
-                    }
-                }
-            }
-            
-            // Also try originalPatternId if available
-            if (!numericPatternId && pattern.originalPatternId) {
-                if (typeof pattern.originalPatternId === 'number') {
-                    numericPatternId = pattern.originalPatternId;
-                } else if (typeof pattern.originalPatternId === 'string') {
-                    if (pattern.originalPatternId.includes('-')) {
-                        const match = pattern.originalPatternId.match(/\d+/);
-                        if (match) {
-                            numericPatternId = parseInt(match[0]);
-                        }
-                    } else if (!isNaN(parseInt(pattern.originalPatternId))) {
-                        numericPatternId = parseInt(pattern.originalPatternId);
-                    }
-                }
-            }
+            // The pattern number only ever comes from a saved pattern reference, never
+            // from a generated list id such as "pattern-3-0".
+            const savedId = typeof pattern.id === 'number' || /^\d+$/.test(String(pattern.id)) ? pattern.id : null;
+            const numericPatternId = pattern.numericId
+                || toLibraryPatternId(savedId)
+                || toLibraryPatternId(pattern.originalPatternId);
             
             console.log('Extracted numeric pattern ID:', numericPatternId, 'from pattern:', pattern);
             
@@ -750,7 +721,7 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                 console.log('No valid numeric pattern ID found. Pattern ID:', pattern.id);
                 toast({
                     title: "Download not available",
-                    description: "Pattern ID is not valid for download",
+                    description: "No pattern is available for this class yet",
                     variant: "destructive"
                 });
             }
@@ -1081,17 +1052,8 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                         ? (patternSelection.patternId || patternSelection.id || patternSelection.pattern_id) 
                         : patternSelection;
                     
-                    // Try to extract numeric ID
-                    if (patternId) {
-                        if (typeof patternId === 'string' && patternId.includes('-')) {
-                            const match = patternId.match(/\d+/);
-                            if (match) {
-                                numericPatternIds.add(parseInt(match[0]));
-                            }
-                        } else if (!isNaN(parseInt(patternId))) {
-                            numericPatternIds.add(parseInt(patternId));
-                        }
-                    }
+                    const libraryId = toLibraryPatternId(patternId);
+                    if (libraryId !== null) numericPatternIds.add(libraryId);
                 });
             });
             
@@ -1133,7 +1095,7 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                     // Try to find by group ID pattern
                     if (!patternSelection && groupId) {
                         const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                            return key === groupId || key.includes('pattern-group') || key === `group-${groupIndex}`;
+                            return key === groupId || key === `group-${groupIndex}`;
                         });
                         if (matchingGroupKey) {
                             patternSelection = disciplineSelections[matchingGroupKey];
@@ -1146,17 +1108,8 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                         ? (patternSelection.patternId || patternSelection.id || patternSelection.pattern_id) 
                         : patternSelection;
                     
-                    // Try to extract numeric ID
-                    if (patternId) {
-                        if (typeof patternId === 'string' && patternId.includes('-')) {
-                            const match = patternId.match(/\d+/);
-                            if (match) {
-                                numericPatternIds.add(parseInt(match[0]));
-                            }
-                        } else if (!isNaN(parseInt(patternId))) {
-                            numericPatternIds.add(parseInt(patternId));
-                        }
-                    }
+                    const libraryId = toLibraryPatternId(patternId);
+                    if (libraryId !== null) numericPatternIds.add(libraryId);
                 }
             }
             
@@ -1302,7 +1255,7 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                     // If not found, try to find by group ID pattern (e.g., "pattern-group-1767684453160")
                     if (!patternSelection && groupId) {
                         const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                            return key === groupId || key.includes('pattern-group') || key === `group-${groupIndex}`;
+                            return key === groupId || key === `group-${groupIndex}`;
                         });
                         
                         if (matchingGroupKey) {
@@ -1329,18 +1282,8 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                         ? (patternSelection.version || patternSelection.patternVersion || patternSelection.pattern_version || 'ALL')
                         : 'ALL';
                     
-                    // Extract numeric ID if possible
-                    let numericPatternId = null;
-                    if (patternId) {
-                        if (typeof patternId === 'string' && patternId.includes('-')) {
-                            const match = patternId.match(/\d+/);
-                            if (match) {
-                                numericPatternId = parseInt(match[0]);
-                            }
-                        } else if (!isNaN(parseInt(patternId))) {
-                            numericPatternId = parseInt(patternId);
-                        }
-                    }
+                    const numericPatternId = toLibraryPatternId(patternId);
+                    const patternStatus = patternSelectionStatus(patternSelection);
                     
                     console.log(`Pattern ID: ${patternId}, Numeric ID: ${numericPatternId}, Version: ${patternVersion}`);
                     
@@ -1371,8 +1314,12 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                     // Get pattern name - prioritize patternSelection.patternName, then database, then fallback
                     let patternDisplayName = '';
                     
+                    // Nothing assigned: say so instead of inventing a pattern number.
+                    if (isAwaitingPattern(patternStatus)) {
+                        patternDisplayName = AWAITING_PATTERN_LABELS[patternStatus];
+                    }
                     // First, check if patternSelection has patternName (from project_data)
-                    if (typeof patternSelection === 'object' && patternSelection.patternName) {
+                    else if (typeof patternSelection === 'object' && patternSelection.patternName) {
                         patternDisplayName = patternSelection.patternName;
                         // Clean up the name (remove .pdf extension if present)
                         if (patternDisplayName.endsWith('.pdf')) {
@@ -1546,7 +1493,7 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                     // If not found, try to find by group ID pattern
                     if (!patternSelection && groupId) {
                         const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                            return key === groupId || key.includes('pattern-group');
+                            return key === groupId || key === `group-${groupIndex}`;
                         });
                         if (matchingGroupKey) {
                             patternSelection = disciplineSelections[matchingGroupKey];
@@ -1711,7 +1658,7 @@ const EventPatternBookDialogContent = ({ project, profile, user, associationsDat
                     // If not found, try to find by group ID pattern
                     if (!patternSelection && disciplineSelections && groupId) {
                         const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                            return key === groupId || key.includes('pattern-group');
+                            return key === groupId || key === `group-${groupIndex}`;
                         });
                         if (matchingGroupKey) {
                             patternSelection = disciplineSelections[matchingGroupKey];

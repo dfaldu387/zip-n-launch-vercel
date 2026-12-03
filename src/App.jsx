@@ -138,6 +138,7 @@ const CreateHorseShowWizardPage = lazy(() => import('@/pages/CreateHorseShowWiza
 const ShowWorkspacePage = lazy(() => import('@/pages/ShowWorkspacePage'));
 const ShowPatternsScoresheetsPage = lazy(() => import('@/pages/ShowPatternsScoresheetsPage'));
 const ShowScoringPortalPage = lazy(() => import('@/pages/ShowScoringPortalPage'));
+const ShowPublicBrandingPage = lazy(() => import('@/pages/ShowPublicBrandingPage'));
 const ScoringSheetPage = lazy(() => import('@/pages/ScoringSheetPage'));
 const ScoringClassSheetPage = lazy(() => import('@/pages/ScoringClassSheetPage'));
 const ShowFinancialDashboardPage = lazy(() => import('@/pages/ShowFinancialDashboardPage'));
@@ -281,6 +282,7 @@ function App() {
                   <Route path="/horse-show-manager" element={<MembershipRoute><HorseShowManagerPage /></MembershipRoute>} />
                   <Route path="/horse-show-manager/show/:showId" element={<MembershipRoute><ShowWorkspacePage /></MembershipRoute>} />
                   <Route path="/horse-show-manager/patterns-scoresheets/:showId" element={<MembershipRoute><ShowPatternsScoresheetsPage /></MembershipRoute>} />
+                  <Route path="/horse-show-manager/public-branding/:showId" element={<MembershipRoute><ShowPublicBrandingPage /></MembershipRoute>} />
                   <Route path="/horse-show-manager/scoring-portal/:showId" element={<MembershipRoute><ShowScoringPortalPage /></MembershipRoute>} />
                   <Route path="/horse-show-manager/scoring-portal/:showId/sheet" element={<MembershipRoute><ScoringSheetPage /></MembershipRoute>} />
                   <Route path="/horse-show-manager/scoring-portal/:showId/class-sheet" element={<MembershipRoute><ScoringClassSheetPage /></MembershipRoute>} />

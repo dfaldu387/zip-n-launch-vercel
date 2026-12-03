@@ -9,6 +9,7 @@
 // "op:" pattern) returns null, and the sheet keeps its sample list with a note.
 import { extractDivisionName } from '@/lib/scoringClasses';
 import { getPatternSelectionForAssoc } from '@/lib/patternSelectionHelpers';
+import { patternSelectionStatus } from '@/lib/patternEntryStatus';
 
 const norm = (v) => String(v || '').trim().toLowerCase();
 
@@ -19,8 +20,8 @@ const patternIdOf = (selection) => {
   return null;
 };
 
-/** The pattern id chosen for the group that holds this score-sheet row, or null. */
-export const findPatternIdForRow = (bookData, row) => {
+/** The saved selection of the group that holds this score-sheet row, or null. */
+const findSelectionForRow = (bookData, row) => {
   const disciplines = bookData?.disciplines || [];
   if (!row?.divisionName || disciplines.length === 0) return null;
 
@@ -53,10 +54,21 @@ export const findPatternIdForRow = (bookData, row) => {
       ?? getPatternSelectionForAssoc(selections, gIdx, assoc)
       ?? getPatternSelectionForAssoc(selections, String(gIdx), assoc);
     const id = patternIdOf(selection);
-    if (id !== null && id !== '') return id;
+    if (selection != null && (typeof selection === 'object' || (id !== null && id !== ''))) return selection;
   }
   return null;
 };
+
+/** The pattern id chosen for the group that holds this score-sheet row, or null. */
+export const findPatternIdForRow = (bookData, row) => {
+  const id = patternIdOf(findSelectionForRow(bookData, row));
+  return id === '' ? null : id;
+};
+
+/** True when the class runs a custom pattern (requested, or uploaded as a file). */
+export const isCustomPatternRow = (bookData, row) => (
+  ['uploaded', 'custom_awaiting'].includes(patternSelectionStatus(findSelectionForRow(bookData, row)))
+);
 
 /**
  * The step wording of a pattern, in order, or null when there is none to show.

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
-import { computeFillPatch, BOOK_FILL_KEYS, syncShowAndBook, withoutExtraClasses, isBookFrozen, computeScheduleChanges, applyScheduleToBook } from '@/lib/showBookSync';
+import { computeFillPatch, BOOK_FILL_KEYS, syncShowAndBook, withoutExtraClasses, isBookFrozen, applyScheduleToBook } from '@/lib/showBookSync';
 import { mergeLatestBookData, copyClassDayMaps } from '@/lib/mergeLatestBookData';
 import { pushDatesToLinked } from '@/lib/linkedDatePush';
 import { NOT_ARCHIVED_FILTER } from '@/lib/archivedProjects';
@@ -137,7 +137,7 @@ export const usePatternBookBuilder = (projectId) => {
   const loadedDisciplinesRef = useRef(null);
   // A LOCKED book is not synced on its own. When the linked show's Schedule has moved
   // class days since, they are listed here and only the show's owner can apply them.
-  const [scheduleUpdate, setScheduleUpdate] = useState(null); // { changes, showPd, canApply }
+  const [linkedSchedule, setLinkedSchedule] = useState(null); // linked show: { showPd, canApply }
   const [disciplineLibrary, setDisciplineLibrary] = useState([]);
   const [associationsData, setAssociationsData] = useState([]);
   const [divisionsData, setDivisionsData] = useState({});
@@ -237,14 +237,7 @@ export const usePatternBookBuilder = (projectId) => {
                     .select('id, project_name, project_data, user_id')
                     .eq('id', linkedShowId)
                     .maybeSingle();
-                  if (showRow && isBookFrozen(projectData.status)) {
-                    const changes = computeScheduleChanges(showRow.project_data, projectData.project_data);
-                    setScheduleUpdate(changes.length > 0
-                      ? { changes, showPd: showRow.project_data, canApply: showRow.user_id === user.id }
-                      : null);
-                  } else {
-                    setScheduleUpdate(null);
-                  }
+                  setLinkedSchedule(showRow ? { showPd: showRow.project_data, canApply: showRow.user_id === user.id } : null);
                   if (showRow) {
                     const synced = await syncShowAndBook(
                       supabase,
@@ -847,21 +840,20 @@ export const usePatternBookBuilder = (projectId) => {
   // Show owner clicked "Update from Schedule" on a locked book.
   const applyScheduleChanges = useCallback(async () => {
     const bookId = boundProjectIdRef.current || sanitizedProjectId;
-    if (!scheduleUpdate?.canApply || !bookId) return false;
-    const res = await applyScheduleToBook(supabase, scheduleUpdate.showPd, bookId);
+    if (!linkedSchedule?.canApply || !bookId) return false;
+    const res = await applyScheduleToBook(supabase, linkedSchedule.showPd, bookId);
     if (res.error) {
       toast({ title: 'Could not update the book', description: res.error.message || 'Please try again.', variant: 'destructive' });
       return false;
     }
     loadedDisciplinesRef.current = res.project_data.disciplines || [];
     setFormData(prev => ({ ...prev, disciplines: res.project_data.disciplines || prev.disciplines, syncBaseline: res.project_data.syncBaseline }));
-    setScheduleUpdate(null);
-    toast({ title: 'Book updated from the Schedule', description: 'The class dates now match the Schedule. The book stays locked.' });
+    toast({ title: 'Book updated from the Schedule', description: 'Class dates and new classes were copied. Groups were not rearranged and the book stays locked.' });
     return true;
-  }, [scheduleUpdate, sanitizedProjectId, toast]);
+  }, [linkedSchedule, sanitizedProjectId, toast]);
 
   return {
-    scheduleUpdate,
+    linkedSchedule,
     applyScheduleChanges,
     step,
     setCurrentStep,

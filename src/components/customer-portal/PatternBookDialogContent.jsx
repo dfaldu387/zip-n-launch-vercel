@@ -16,6 +16,7 @@ import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities';
 import { supabase } from '@/lib/supabaseClient';
 import { preferBestScoresheet, dedupeByDiscipline, isPdfSource, buildScoresheetDownloadName, buildOrdinalPrefix, findAccessoryDocUrl, mergePdfBlobs, imageBlobToPdfBlob, buildMergedPdfName, ACCESSORY_DOC_TYPE } from '@/lib/scoresheetLookup';
+import { toLibraryPatternId, selectionPatternRef, patternSelectionStatus, isAwaitingPattern, AWAITING_PATTERN_LABELS } from '@/lib/patternEntryStatus';
 import { cn, parseLocalDate } from '@/lib/utils';
 import Navigation from '@/components/Navigation';
 import { Button } from '@/components/ui/button';
@@ -283,7 +284,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
         
         try {
             // Get pattern image (same as download logic)
-            let imageUrl = pattern.image_url || null;
+            let imageUrl = pattern.image_url || (pattern.patternStatus === 'uploaded' ? pattern.pdf_url : null);
             
             if (!imageUrl && pattern.numericId) {
                 const { data: imageData } = await supabase
@@ -533,7 +534,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                 // If not found, try to find by group ID pattern
                 if (!patternSelection && groupId) {
                     const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                        return key === groupId || key.includes('pattern-group') || key === `group-${groupIndex}`;
+                        return key === groupId || key === `group-${groupIndex}`;
                     });
                     if (matchingGroupKey) {
                         patternSelection = disciplineSelections[matchingGroupKey];
@@ -808,6 +809,34 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
         return createPdfWithFullHeader(imageUrl, title, null);
     };
     
+    // The page for a class whose pattern is not there yet.
+    const buildAwaitingPatternPdf = async (pattern) => {
+        const { jsPDF } = await import('jspdf');
+        const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+        const width = doc.internal.pageSize.getWidth();
+        const showName = project.project_name || projectData.showName || 'Pattern Book';
+        let y = 72;
+        const line = (text, size, style = 'normal') => {
+            if (!text) return;
+            doc.setFont('helvetica', style);
+            doc.setFontSize(size);
+            const wrapped = doc.splitTextToSize(String(text), width - 96);
+            doc.text(wrapped, width / 2, y, { align: 'center' });
+            y += wrapped.length * (size + 4) + 4;
+        };
+        line(showName, 18, 'bold');
+        line([pattern.discipline, pattern.associationId && String(pattern.associationId).toUpperCase()].filter(Boolean).join(' - '), 14, 'bold');
+        line(pattern.divisionNames, 11);
+        line(pattern.classDate ? format(parseLocalDate(pattern.classDate), 'MM-dd-yyyy') : '', 11);
+        line(pattern.judgeNames ? `Judge: ${pattern.judgeNames}` : '', 11);
+        y = 360;
+        doc.setTextColor(130, 130, 130);
+        line(AWAITING_PATTERN_LABELS[pattern.patternStatus], 22, 'bold');
+        const fileName = `${pattern.discipline || 'Pattern'}${pattern.groupName ? ` - ${pattern.groupName}` : ''} - ${AWAITING_PATTERN_LABELS[pattern.patternStatus]}`
+            .replace(/[<>:"/\\|?*]/g, '-');
+        return { blob: doc.output('blob'), fileName: `${fileName}.pdf` };
+    };
+
     // Download pattern handler
     // Builds the finished pattern PDF — header, maneuvers, the lot — and hands it back
     // rather than saving it, so the row button and both bulk buttons emit identical files.
@@ -826,41 +855,25 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
             
             console.log('Pattern download - Status:', status, 'isPublishedState:', isPublishedState);
             
-            // Extract numeric pattern ID from various formats
-            let numericPatternId = pattern.numericId || null;
-            
-            // If not, try to extract from pattern.id
-            if (!numericPatternId && pattern.id) {
-                if (typeof pattern.id === 'number') {
-                    numericPatternId = pattern.id;
-                } else if (typeof pattern.id === 'string') {
-                    // Handle formats like "pattern-1-ALL" or "123"
-                    if (pattern.id.includes('-')) {
-                        const match = pattern.id.match(/\d+/);
-                        if (match) {
-                            numericPatternId = parseInt(match[0]);
-                        }
-                    } else if (!isNaN(parseInt(pattern.id))) {
-                        numericPatternId = parseInt(pattern.id);
-                    }
-                }
+            // Nothing assigned yet: hand back a page that says so.
+            if (isAwaitingPattern(pattern.patternStatus)) {
+                return { ...(await buildAwaitingPatternPdf(pattern)), isPublishedState: false, headerInfo: null };
             }
-            
-            // Also try originalPatternId if available
-            if (!numericPatternId && pattern.originalPatternId) {
-                if (typeof pattern.originalPatternId === 'number') {
-                    numericPatternId = pattern.originalPatternId;
-                } else if (typeof pattern.originalPatternId === 'string') {
-                    if (pattern.originalPatternId.includes('-')) {
-                        const match = pattern.originalPatternId.match(/\d+/);
-                        if (match) {
-                            numericPatternId = parseInt(match[0]);
-                        }
-                    } else if (!isNaN(parseInt(pattern.originalPatternId))) {
-                        numericPatternId = parseInt(pattern.originalPatternId);
-                    }
-                }
+
+            // An uploaded custom PDF is already the finished page.
+            if (pattern.patternStatus === 'uploaded' && isPdfSource(pattern.uploadedFileName || pattern.pdf_url)) {
+                const response = await fetch(pattern.pdf_url);
+                if (!response.ok) throw new Error('Could not read the uploaded pattern file');
+                const uploadedName = `${pattern.discipline || 'Pattern'} - ${pattern.uploadedFileName || 'Custom Pattern.pdf'}`;
+                return { blob: await response.blob(), fileName: uploadedName.replace(/[<>:"/\\|?*]/g, '-'), isPublishedState: false, headerInfo: null };
             }
+
+            // The pattern number only ever comes from a saved pattern reference, never
+            // from a generated list id such as "pattern-3-0".
+            const savedId = typeof pattern.id === 'number' || /^\d+$/.test(String(pattern.id)) ? pattern.id : null;
+            const numericPatternId = pattern.numericId
+                || toLibraryPatternId(savedId)
+                || toLibraryPatternId(pattern.originalPatternId);
             
             // Get image URL - try multiple sources
             let imageUrl = pattern.pdf_url || pattern.download_url || pattern.image_url || null;
@@ -2636,7 +2649,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                     // Try to find by group ID pattern
                     if (!patternSelection && groupId) {
                         const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                            return key === groupId || key.includes('pattern-group') || key === `group-${groupIndex}`;
+                            return key === groupId || key === `group-${groupIndex}`;
                         });
                         if (matchingGroupKey) {
                             patternSelection = getPatternSelectionForAssoc(disciplineSelections, matchingGroupKey, discAbbrev);
@@ -2645,21 +2658,8 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
 
                     if (!patternSelection) continue;
 
-                    const patternId = typeof patternSelection === 'object'
-                        ? (patternSelection.patternId || patternSelection.id || patternSelection.pattern_id)
-                        : patternSelection;
-
-                    // Try to extract numeric ID
-                    if (patternId) {
-                        if (typeof patternId === 'string' && patternId.includes('-')) {
-                            const match = patternId.match(/\d+/);
-                            if (match) {
-                                numericPatternIds.add(parseInt(match[0]));
-                            }
-                        } else if (!isNaN(parseInt(patternId))) {
-                            numericPatternIds.add(parseInt(patternId));
-                        }
-                    }
+                    const libraryId = toLibraryPatternId(selectionPatternRef(patternSelection));
+                    if (libraryId !== null) numericPatternIds.add(libraryId);
                 }
             }
             
@@ -2803,7 +2803,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                     // If not found, try to find by group ID pattern (e.g., "pattern-group-1767684453160")
                     if (!patternSelection && groupId) {
                         const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                            return key === groupId || key.includes('pattern-group') || key === `group-${groupIndex}`;
+                            return key === groupId || key === `group-${groupIndex}`;
                         });
 
                         if (matchingGroupKey) {
@@ -2818,8 +2818,10 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                     }
 
                     if (!patternSelection) {
-                        continue;
+                        if (!discipline.pattern) continue;
+                        patternSelection = {};
                     }
+                    const patternStatus = patternSelectionStatus(patternSelection);
 
 
                     // Get pattern ID - prefer the explicit numeric patternId / pattern_id field.
@@ -2834,25 +2836,19 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                         ? (patternSelection.version || patternSelection.patternVersion || patternSelection.pattern_version || 'ALL')
                         : 'ALL';
 
-                    // Extract numeric ID. Trust numeric values directly; only regex-parse
-                    // string IDs as a last resort (and use the LAST digit run, which the
-                    // upload pipeline appends as the real pattern_id).
-                    let numericPatternId = null;
-                    if (typeof patternId === 'number') {
-                        numericPatternId = patternId;
-                    } else if (typeof patternId === 'string') {
-                        if (/^\d+$/.test(patternId)) {
-                            numericPatternId = parseInt(patternId);
-                        } else if (typeof patternSelection === 'object' && typeof patternSelection.patternId === 'number') {
-                            numericPatternId = patternSelection.patternId;
-                        } else {
-                            const matches = patternId.match(/\d+/g);
-                            if (matches && matches.length > 0) {
-                                // Prefer a 1–6 digit run (real pattern ids), skip 10+ digit timestamps
-                                const real = matches.find(m => m.length <= 6) || matches[0];
-                                numericPatternId = parseInt(real);
-                            }
-                        }
+                    const numericPatternId = patternStatus === 'uploaded' ? null : toLibraryPatternId(patternId);
+
+                    // Original patterns ("op:<uuid>") keep their picture on the patterns row,
+                    // and an uploaded custom file is its own picture.
+                    let ownImageUrl = null;
+                    let ownFileUrl = null;
+                    if (patternStatus === 'uploaded') {
+                        ownFileUrl = patternSelection.uploadedFileUrl;
+                        if (!isPdfSource(patternSelection.uploadedFileName || ownFileUrl)) ownImageUrl = ownFileUrl;
+                    } else if (String(patternId || '').startsWith('op:')) {
+                        const { data: opRow } = await supabase.from('patterns').select('preview_image_url').eq('id', String(patternId).slice(3)).maybeSingle();
+                        ownImageUrl = opRow?.preview_image_url || null;
+                        ownFileUrl = ownImageUrl;
                     }
                     
                     
@@ -2877,8 +2873,11 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                     // Get pattern name - prioritize patternSelection.patternName, then database, then fallback
                     let patternDisplayName = '';
                     
+                    if (isAwaitingPattern(patternStatus)) {
+                        patternDisplayName = AWAITING_PATTERN_LABELS[patternStatus];
+                    }
                     // First, check if patternSelection has patternName (from project_data)
-                    if (typeof patternSelection === 'object' && patternSelection.patternName) {
+                    else if (typeof patternSelection === 'object' && patternSelection.patternName) {
                         patternDisplayName = patternSelection.patternName;
                         // Clean up the name (remove .pdf extension if present)
                         if (patternDisplayName.endsWith('.pdf')) {
@@ -2951,7 +2950,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                     const goNumber = groupGoNumbers.length === 1 ? groupGoNumbers[0] : null;
 
                     // Create unique key based on content, not just indices, to prevent duplicates
-                    const uniqueKey = `${disciplineName}-${groupName}-${numericPatternId || patternId || 'no-pattern'}-${patternVersion || 'default'}`;
+                    const uniqueKey = `${disciplineName}-${groupName}-${numericPatternId || patternId || `no-pattern-${disciplineIndex}-${groupIndex}`}-${patternVersion || 'default'}`;
 
                     // Resolve the pattern-card's association up-front so the badge and the
                     // divisionNames filter always agree. Priority order:
@@ -2993,6 +2992,8 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                             id: numericPatternId || patternId || `pattern-${disciplineIndex}-${groupIndex}`,
                             numericId: numericPatternId, // Store numeric ID separately for downloads
                             originalPatternId: patternId, // Store original pattern ID
+                            patternStatus,
+                            uploadedFileName: patternSelection?.uploadedFileName || null,
                             name: patternName, // Full name for display
                             discipline: disciplineName,
                             disciplineIndex: disciplineIndex,
@@ -3024,8 +3025,8 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                             })(),
                             judges: judgeNames,
                             judgeNames: judgeNames.join(', '),
-                            image_url: patternDetail?.image_url || null, // Pattern image for display
-                            pdf_url: patternDetail?.pdf_url || patternDetail?.download_url || patternDetail?.url || patternDetail?.image_url || null // URL for download
+                            image_url: ownImageUrl || patternDetail?.image_url || null, // Pattern image for display
+                            pdf_url: ownFileUrl || patternDetail?.pdf_url || patternDetail?.download_url || patternDetail?.url || patternDetail?.image_url || null // URL for download
                         });
                         processedPatterns.add(uniqueKey);
                       
@@ -3118,7 +3119,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                     // If not found, try to find by group ID pattern
                     if (!patternSelection && groupId) {
                         const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                            return key === groupId || key.includes('pattern-group');
+                            return key === groupId || key === `group-${groupIndex}`;
                         });
                         if (matchingGroupKey) {
                             patternSelection = getPatternSelectionForAssoc(disciplineSelections, matchingGroupKey, ssDiscAbbrev);
@@ -3326,7 +3327,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                     // If not found, try to find by group ID pattern
                     if (!patternSelection && disciplineSelections && groupId) {
                         const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                            return key === groupId || key.includes('pattern-group');
+                            return key === groupId || key === `group-${groupIndex}`;
                         });
                         if (matchingGroupKey) {
                             patternSelection = getPatternSelectionForAssoc(disciplineSelections, matchingGroupKey, buildSSAbbrev);
@@ -3730,7 +3731,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                             : null;
                         if (!patternSelection && disciplineSelections && groupId) {
                             const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                                return key === groupId || key.includes('pattern-group');
+                                return key === groupId || key === `group-${groupIndex}`;
                             });
                             if (matchingGroupKey) patternSelection = getPatternSelectionForAssoc(disciplineSelections, matchingGroupKey, assocNormForDiv);
                         }
@@ -6154,6 +6155,9 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                                                                                 if (any && any.length) return any[any.length - 1].padStart(4, '0');
                                                                                 return null;
                                                                             };
+                                                                            if (isAwaitingPattern(pattern.patternStatus)) return <span className="text-amber-700">{AWAITING_PATTERN_LABELS[pattern.patternStatus]}</span>;
+                                                                            if (pattern.patternStatus === 'uploaded') return 'Custom upload';
+
                                                                             patternNumStr = extractPatternNum(pattern.patternName) || extractPatternNum(pattern.name);
                                                                             
                                                                             // If we found a pattern number string, return it
@@ -7009,7 +7013,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                             </div>
                         ) : (
                             <div className="text-center py-12 text-muted-foreground">
-                                <p>No image available for this {previewType === 'pattern' ? 'pattern' : 'scoresheet'}.</p>
+                                <p>{(previewType === 'pattern' && AWAITING_PATTERN_LABELS[previewItem?.patternStatus]) || `No image available for this ${previewType === 'pattern' ? 'pattern' : 'scoresheet'}.`}</p>
                             </div>
                         )}
                         {previewItem && (
@@ -7017,13 +7021,13 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                                 {previewType === 'pattern' ? (
                                     <>
                                         <div><span className="font-medium">Discipline:</span> {previewItem.discipline}</div>
-                                        {previewItem.groupName && <div><span className="font-medium">Discipline:</span> {previewItem.groupName}</div>}
+                                        {previewItem.groupName && <div><span className="font-medium">Group:</span> {previewItem.groupName}</div>}
                                         {previewItem.divisionNames && <div><span className="font-medium">Divisions:</span> {previewItem.divisionNames}</div>}
                                     </>
                                 ) : (
                                     <>
                                         <div><span className="font-medium">Discipline:</span> {previewItem.disciplineName || previewItem.discipline}</div>
-                                        {previewItem.groupName && <div><span className="font-medium">Discipline:</span> {previewItem.groupName}</div>}
+                                        {previewItem.groupName && <div><span className="font-medium">Group:</span> {previewItem.groupName}</div>}
                                         {previewItem.divisionNames && <div><span className="font-medium">Divisions:</span> {previewItem.divisionNames}</div>}
                                     </>
                                 )}

@@ -9,6 +9,7 @@ import { formatSheetDate, formatScore, workOrderLabel } from '@/lib/scoringSheet
 import { ordinal } from '@/lib/scoreMath';
 import { supabase } from '@/lib/supabaseClient';
 import { SHEET_TYPES, DEFAULT_SHEET_TYPE } from '@/lib/scoringSheetTypes';
+import { isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 
 /**
  * Scoring Portal: one row per class + judge. Click a row to open that judge's
@@ -59,6 +60,7 @@ const ShowScoringPortalPage = () => {
     return SHEET_TYPES[t] ? t : DEFAULT_SHEET_TYPE;
   };
   const typeLabel = (r) => SHEET_TYPES[typeOf(r)].label;
+  const isCustom = (r) => typeOf(r) === 'general' && !!book?.project_data && isCustomPatternRow(book.project_data, r);
   const [filters, setFilters] = useState({ association: '', discipline: '', division: '', go: '', judge: '', date: '', type: '', status: '' });
   const setFilter = (k, v) => setFilters((f) => ({ ...f, [k]: v }));
   const goText = (r) => (r.goNumber ? `Go ${r.goNumber}` : '—');
@@ -96,7 +98,14 @@ const ShowScoringPortalPage = () => {
     return true;
   });
   const anyFilter = Object.values(filters).some(Boolean);
-  const back =() => navigate(`/horse-show-manager/patterns-scoresheets/${showId}`);
+  // Back goes where the portal was opened from. Remembered, because coming back from a
+  // score sheet arrives here without the ?from= part.
+  const fromKey = `scoringPortalFrom:${showId}`;
+  const from = new URLSearchParams(window.location.search).get('from');
+  if (from) sessionStorage.setItem(fromKey, from);
+  const back = () => navigate((from || sessionStorage.getItem(fromKey)) === 'show'
+    ? `/horse-show-manager/show/${showId}`
+    : `/horse-show-manager/patterns-scoresheets/${showId}`);
   const open = (r) => navigate(`/horse-show-manager/scoring-portal/${showId}/sheet?key=${encodeURIComponent(r.key)}`);
 
   return (
@@ -195,6 +204,7 @@ const ShowScoringPortalPage = () => {
                           <td className="px-3 py-3">{r.judgeName || '—'}</td>
                           <td className="px-3 py-3">
                             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{typeLabel(r)}</span>
+                            {isCustom(r) && <span className="ml-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-900">Custom</span>}
                             {r.classGroup && <span className="ml-1 text-[10px] uppercase text-muted-foreground">{r.classGroup === 'timed' ? 'Timed class' : 'Additional'}</span>}
                           </td>
                           <td className="px-3 py-3">{formatSheetDate(r.date)}</td>

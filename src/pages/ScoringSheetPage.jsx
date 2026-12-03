@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
@@ -10,11 +10,13 @@ import ScoringNotesBoard from '@/components/scoring/ScoringNotesBoard';
 import ScoringTimeBoard from '@/components/scoring/ScoringTimeBoard';
 import ScoringLiveBoard from '@/components/scoring/ScoringLiveBoard';
 import ScoringClassManeuvers from '@/components/scoring/ScoringClassManeuvers';
+import ScoringCustomManeuvers from '@/components/scoring/ScoringCustomManeuvers';
+import { customColumns, hasScoring } from '@/lib/customManeuvers';
 import ScoringTypeComingSoon from '@/components/scoring/ScoringTypeComingSoon';
 import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
 import { LIVE_SAMPLE_MANEUVERS } from '@/lib/scoringLive';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
-import { maneuversForRow } from '@/lib/scoringPatternManeuvers';
+import { maneuversForRow, isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { formatSheetDate, formatScore, SAMPLE_MANEUVERS, DEFAULT_RULES } from '@/lib/scoringSheetInfo';
 
 /**
@@ -35,6 +37,30 @@ const ScoringSheetPage = () => {
   const [hasEntries, setHasEntries] = useState(false);
 
   const sheet = useMemo(() => rows.find((r) => r.key === params.get('key')) || null, [rows, params]);
+  // Custom pattern classes: columns are numbers, set once for all judges of the class.
+  const isCustom = !!sheet && !!book?.project_data && isCustomPatternRow(book.project_data, sheet);
+  const classSheetKeys = useMemo(() => (sheet ? rows.filter((r) => (
+    r.associationId === sheet.associationId && r.disciplineName === sheet.disciplineName
+    && r.divisionName === sheet.divisionName && (r.goNumber || 0) === (sheet.goNumber || 0)
+  )).map((r) => r.key) : []), [rows, sheet]);
+  const [custom, setCustom] = useState({ ready: false, config: null, locked: false, error: null });
+  const classKeysText = classSheetKeys.join('^');
+  useEffect(() => {
+    if (!isCustom) return undefined;
+    let cancelled = false;
+    setCustom({ ready: false, config: null, locked: false, error: null });
+    (async () => {
+      const [set, ents] = await Promise.all([
+        supabase.from('scoring_class_settings').select('custom_maneuvers').eq('show_id', String(showId)).eq('sheet_key', sheet.key).maybeSingle(),
+        supabase.from('scoring_entries').select('maneuver_scores, penalties').eq('show_id', String(showId)).in('sheet_key', classSheetKeys),
+      ]);
+      if (cancelled) return;
+      setCustom({ ready: true, config: set.data?.custom_maneuvers || null, locked: hasScoring(ents.data), error: set.error?.message || ents.error?.message || null });
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showId, sheet?.key, isCustom, classKeysText]);
+  const onCustomChanged = useCallback((config) => setCustom((c) => ({ ...c, config })), []);
   const back = () => navigate(`/horse-show-manager/scoring-portal/${showId}`);
 
   // Rules come from Scoring Manager (one row per discipline).
@@ -112,7 +138,7 @@ const ScoringSheetPage = () => {
       isOverride={classOff !== null} locked={hasEntries} onChanged={setClassOff} />
   ) : null;
   const liveManeuvers = typedManeuvers.length > 0 ? typedManeuvers : LIVE_SAMPLE_MANEUVERS;
-  const generalBase = patternSteps || SAMPLE_MANEUVERS;
+  const generalBase = isCustom ? customColumns(custom.config) : (patternSteps || SAMPLE_MANEUVERS);
   const sheetManeuvers = finalOn ? [...generalBase, effective.final_maneuver.label] : generalBase;
 
   return (
@@ -152,7 +178,19 @@ const ScoringSheetPage = () => {
                 )}
               </div>
 
-              {sheetType === 'general' ? (
+              {sheetType === 'general' && isCustom ? (
+                !custom.ready ? (
+                  <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+                ) : custom.error ? (
+                  <p className="rounded bg-red-50 px-3 py-2 text-sm text-red-900">Could not load the custom maneuvers: {custom.error}</p>
+                ) : (
+                  <>
+                    <p className="mb-2 text-xs"><span className="mr-2 rounded bg-violet-100 px-2 py-0.5 font-semibold text-violet-900">Custom</span>This class uses a custom pattern, so the maneuvers are numbered.</p>
+                    <ScoringCustomManeuvers showId={showId} sheetKeys={classSheetKeys} config={custom.config} locked={custom.locked} onChanged={onCustomChanged} />
+                    <ScoringHorseList showId={showId} sheetKey={sheet.key} rules={effective} maneuvers={sheetManeuvers} ownNumbers />
+                  </>
+                )
+              ) : sheetType === 'general' ? (
                 <>
                   {patternSteps ? (
                     <p className="mb-2 text-xs text-muted-foreground">

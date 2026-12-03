@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
-import { maneuversForRow } from '@/lib/scoringPatternManeuvers';
+import { maneuversForRow, isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
+import { customColumns } from '@/lib/customManeuvers';
 import { formatSheetDate, formatScore, workOrderLabel, SAMPLE_MANEUVERS, DEFAULT_RULES } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
@@ -54,16 +55,18 @@ const ScoringClassSheetPage = () => {
     let cancelled = false;
     (async () => {
       const keys = judges.map((j) => j.key);
-      const [rules, { data: res }, { data: ents }, { data: sets }, steps] = await Promise.all([
+      const [rules, { data: res }, { data: ents }, { data: sets }, steps, customSets] = await Promise.all([
         loadRules(start),
         supabase.from('scoring_class_results').select('sheet_key, results, completed_at').eq('show_id', showId).in('sheet_key', keys),
         supabase.from('scoring_entries').select('*').eq('show_id', showId).in('sheet_key', keys),
         supabase.from('scoring_class_settings').select('sheet_key, maneuver_off').eq('show_id', String(showId)).in('sheet_key', keys),
         // Real pattern steps for this class (D4); null keeps the sample list.
         book?.project_data ? maneuversForRow(supabase, book.project_data, start) : Promise.resolve(null),
+        // Read on its own, so other classes still load if the column is not there yet.
+        supabase.from('scoring_class_settings').select('sheet_key, custom_maneuvers').eq('show_id', String(showId)).in('sheet_key', keys),
       ]);
       if (cancelled) return;
-      setData({ rules, res: res || [], ents: ents || [], sets: sets || [], steps });
+      setData({ rules, res: res || [], ents: ents || [], sets: sets || [], steps, custom: customSets.data || [] });
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,8 +82,11 @@ const ScoringClassSheetPage = () => {
     const off = new Set(offList.map((x) => String(x).toLowerCase()));
     const typed = names.filter((n) => !off.has(String(n).toLowerCase()));
     let maneuvers = [];
+    const isCustom = sheetType === 'general' && !!book?.project_data && isCustomPatternRow(book.project_data, judge);
     if (sheetType === 'general') {
-      const base = data.steps || SAMPLE_MANEUVERS;
+      const base = isCustom
+        ? customColumns(data.custom.find((s) => s.sheet_key === judge.key)?.custom_maneuvers)
+        : (data.steps || SAMPLE_MANEUVERS);
       maneuvers = finalOn ? [...base, rules.final_maneuver.label] : base;
     }
     else if (sheetType === 'scores') {
@@ -94,6 +100,8 @@ const ScoringClassSheetPage = () => {
     const showTotals = lines.some((l) => l.scores || (l.total !== null && l.total !== undefined));
     return {
       maneuvers,
+      // Custom columns carry their own numbers; the Final Maneuver is always a name.
+      ownNumbers: isCustom,
       showTotals,
       done,
       lines,
@@ -160,7 +168,7 @@ const ScoringClassSheetPage = () => {
                             <tr className="bg-muted/60 text-left print:bg-gray-100">
                               <th className="border px-2 py-1">Place</th>
                               <th className="border px-2 py-1">Back #</th>
-                              {s.maneuvers.map((m, n) => <th key={`${m}-${n}`} className="border px-1 py-1 font-medium leading-tight">{n + 1}. {m}</th>)}
+                              {s.maneuvers.map((m, n) => <th key={`${m}-${n}`} className="border px-1 py-1 font-medium leading-tight">{s.ownNumbers ? m : `${n + 1}. ${m}`}</th>)}
                               {s.showTotals && <th className="border px-2 py-1">Penalty</th>}
                               {s.showTotals && <th className="border px-2 py-1">Total</th>}
                               <th className="border px-2 py-1">Notes</th>

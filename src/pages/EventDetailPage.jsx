@@ -20,6 +20,7 @@ import { isHiddenOnPublicPage, publicText, mapsUrl, formatShowDate, publicLogo, 
 import PublicContactCards from '@/components/public/PublicContactCards';
 import PublicScheduleCard from '@/components/public/PublicScheduleCard';
 import PublicMaintenanceCard from '@/components/public/PublicMaintenanceCard';
+import { toLibraryPatternId } from '@/lib/patternEntryStatus';
 
 // Some patterns are organizer-uploaded PDFs (custom requests) rather than database
 // image-patterns. Render their first page inline with react-pdf — worker set once here.
@@ -306,20 +307,10 @@ const EventDetailPage = () => {
             || (Array.isArray(disciplineSelections) ? disciplineSelections[groupIndex] : null);
           if (!sel) {
             const key = Object.keys(disciplineSelections).find(k =>
-              k === groupId || k.includes('pattern-group') || k === `group-${groupIndex}`);
+              k === groupId || k === `group-${groupIndex}`);
             if (key) sel = disciplineSelections[key];
           }
           return sel;
-        };
-
-        const toNumericId = (raw) => {
-          if (raw == null) return null;
-          if (typeof raw === 'number') return raw;
-          if (typeof raw === 'string') {
-            const m = raw.match(/\d+/);
-            return m ? parseInt(m[0]) : null;
-          }
-          return null;
         };
 
         for (let i = 0; i < disciplines.length; i++) {
@@ -336,7 +327,7 @@ const EventDetailPage = () => {
             const rawPatternId = selObj
               ? (selObj.patternId || selObj.id || selObj.pattern_id)
               : patternSelection;
-            const numericPatternId = toNumericId(rawPatternId);
+            const numericPatternId = toLibraryPatternId(rawPatternId);
             // Organizer-uploaded pattern (custom request) — a PDF or image file in storage,
             // no database pattern id. This is how many 4-H / fair books are built.
             const isCustomUpload = !!selObj && (selObj.type === 'customRequest' || selObj.uploadedFileUrl || selObj.uploadedFilePath);

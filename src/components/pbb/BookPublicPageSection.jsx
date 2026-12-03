@@ -8,6 +8,7 @@ import { createSerialQueue } from '@/lib/showDataWrite';
 import { LogoUploader } from '@/components/show-structure/LogoUploader';
 import PublicPageEditor from '@/components/housing/PublicPageEditor';
 import EventQrCard from '@/components/housing/EventQrCard';
+import BookingLinkCard from '@/components/housing/BookingLinkCard';
 
 // The same public-page editor that Housing & Grounds Manager shows under "Event Branding &
 // Public Links", placed on the last step of the Pattern Book Builder.
@@ -17,7 +18,8 @@ import EventQrCard from '@/components/housing/EventQrCard';
 //   - book not linked        -> the book's own project_data.publicPage
 // Every change re-reads the newest saved copy before writing, like Housing does, so a quick
 // edit here never overwrites something saved from the other page.
-const BookPublicPageSection = ({ formData, setFormData, isReadOnly = false }) => {
+// `standalone` is the show page's own screen: no box or heading, plus the booking link.
+const BookPublicPageSection = ({ formData, setFormData, isReadOnly = false, standalone = false }) => {
     const { toast } = useToast();
     const linkedId = formData.linkedShowProjectId || formData.linkedProjectId || null;
     const isLinked = !!linkedId && linkedId !== formData.id;
@@ -88,7 +90,8 @@ const BookPublicPageSection = ({ formData, setFormData, isReadOnly = false }) =>
     const coverUrl = pd.coverImageUrl || '';
 
     return (
-        <div className="space-y-4 p-4 border rounded-lg">
+        <div className={standalone ? 'space-y-4' : 'space-y-4 p-4 border rounded-lg'}>
+            {!standalone && (<>
             <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-lg font-semibold flex items-center gap-2">
                     <Globe className="h-5 w-5 text-blue-600" />
@@ -105,6 +108,7 @@ const BookPublicPageSection = ({ formData, setFormData, isReadOnly = false }) =>
                     ? 'This is the same public page as in Housing & Grounds Manager. A change made here shows there, and the other way round.'
                     : 'What the public sees on the event page: name, dates, tags, contacts, hotel and documents.'}
             </p>
+            </>)}
 
             {!targetId && (
                 <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2">
@@ -141,7 +145,15 @@ const BookPublicPageSection = ({ formData, setFormData, isReadOnly = false }) =>
                         </CardContent>
                     </Card>
 
-                    {targetId && (
+                    {targetId && standalone && (
+                        <div className="grid gap-6 lg:grid-cols-3 items-start mb-6">
+                            <div className="lg:col-span-2 [&>*]:!mb-0">
+                                <BookingLinkCard show={{ id: targetId, project_data: pd }} />
+                            </div>
+                            <EventQrCard show={{ id: targetId, project_name: formData.showName || 'Event' }} className="!mb-0" />
+                        </div>
+                    )}
+                    {targetId && !standalone && (
                         <div className="mb-6">
                             <EventQrCard show={{ id: targetId, project_name: formData.showName || 'Event' }} />
                         </div>

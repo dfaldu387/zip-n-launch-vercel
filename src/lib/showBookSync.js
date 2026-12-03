@@ -1,4 +1,5 @@
 import { reconcileGroupDates } from '@/lib/reconcileGroupDates';
+import { addNewScheduleClasses, findSameDiscipline, classLabel, mergeDateMoves } from '@/lib/scheduleBookDiff';
 
 // Fill-empty sync between a horse show and its linked pattern book.
 //
@@ -115,7 +116,7 @@ export const computeClassDatePatch = (showDisciplines, bookDisciplines, baseline
 
   const nextDisciplines = bookDisciplines.map((book) => {
     const discKey = book?.id ?? book?.name;
-    const show = showDisciplines.find((s) => (s?.id ?? s?.name) === discKey);
+    const show = findSameDiscipline(showDisciplines, book, bookDisciplines);
     if (!book || !show || discKey === undefined || discKey === null) return book;
 
     const known = new Set([
@@ -182,7 +183,7 @@ export const computeScheduleChanges = (showPd, bookPd) => {
         if (hit && typeof hit === 'object' && hit.division) {
           // "Amateur - Amateur" -> "Amateur"
           const parts = String(hit.division).split(' - ').map((p) => p.trim());
-          return parts.filter((p, idx) => parts.indexOf(p) === idx).join(' - ');
+          return classLabel(classId, { key: parts.join(' - ') });
         }
       }
       return classId;
@@ -210,12 +211,15 @@ export const applyScheduleToBook = async (supabase, showPd, bookId) => {
   if (readError || !row?.project_data) return { error: readError || new Error('Book not found') };
   const bookPd = row.project_data;
   const baseline = (bookPd.syncBaseline || {}).classDates || {};
-  const { disciplines, baseline: nextBaseline } = computeClassDatePatch(withoutExtraClasses(showPd?.disciplines), bookPd.disciplines, baseline);
+  const showDisciplines = withoutExtraClasses(showPd?.disciplines);
+  const dates = computeClassDatePatch(showDisciplines, bookPd.disciplines, baseline);
+  const classes = addNewScheduleClasses(showDisciplines, dates.disciplines || bookPd.disciplines); // asked for: add all that is missing
+  const disciplines = classes.disciplines || dates.disciplines;
   if (!disciplines) return { project_data: bookPd };
   const merged = {
     ...bookPd,
     disciplines,
-    syncBaseline: { ...(bookPd.syncBaseline || {}), classDates: nextBaseline },
+    syncBaseline: { ...(bookPd.syncBaseline || {}), classDates: dates.baseline, knownClasses: classes.known },
   };
   const { error } = await supabase.from('projects').update({ project_data: merged }).eq('id', bookId);
   if (error) return { error };
@@ -252,23 +256,42 @@ export const syncShowAndBook = async (supabase, show, book, userId) => {
     const classDates = toBook.patch.disciplines
       ? { disciplines: null, baseline: (bookPd.syncBaseline || {}).classDates || {} }
       : computeClassDatePatch(showForBook.disciplines, bookPd.disciplines, (bookPd.syncBaseline || {}).classDates || {});
+    // New Schedule classes arrive ungrouped; existing pattern groups are not touched.
+    const knownBefore = (bookPd.syncBaseline || {}).knownClasses || [];
+    const classes = addNewScheduleClasses(
+      showForBook.disciplines,
+      toBook.patch.disciplines || classDates.disciplines || bookPd.disciplines,
+      knownBefore,
+    );
+    // Remember what changed, so the builder can say so even if the show page synced first.
+    const moved = classDates.disciplines ? computeScheduleChanges(showForBook, bookPd) : [];
+    const earlier = bookPd.scheduleNotice || {};
+    const noticeChanged = moved.length > 0 || classes.added.length > 0;
+    const netMoves = mergeDateMoves(earlier.moved, moved).slice(-30);
+    const allAdded = [...(earlier.added || []), ...classes.added].slice(-30);
+    // null clears the box when the changes cancel each other out.
+    const notice = netMoves.length > 0 || allAdded.length > 0 ? { moved: netMoves, added: allAdded } : null;
     const baselineChanged =
       !sameJson(toBook.baseline, (bookPd.syncBaseline || {}).fromShow || {})
-      || !sameJson(classDates.baseline, (bookPd.syncBaseline || {}).classDates || {});
+      || !sameJson(classDates.baseline, (bookPd.syncBaseline || {}).classDates || {})
+      || !sameJson(classes.known, knownBefore);
     // Books made before this rule may already hold Timed / Additional classes: remove them.
-    const baseDisciplines = classDates.disciplines || bookPd.disciplines;
+    const baseDisciplines = classes.disciplines || classDates.disciplines || bookPd.disciplines;
     const hasExtras = Array.isArray(baseDisciplines) && baseDisciplines.some(isExtraClassDiscipline);
     const cleanedDisciplines = hasExtras ? withoutExtraClasses(baseDisciplines) : null;
-    if (Object.keys(toBook.patch).length > 0 || classDates.disciplines || cleanedDisciplines || baselineChanged) {
+    if (Object.keys(toBook.patch).length > 0 || classDates.disciplines || classes.disciplines || cleanedDisciplines || baselineChanged) {
       const merged = {
         ...bookPd,
         ...toBook.patch,
         ...(classDates.disciplines ? { disciplines: classDates.disciplines } : {}),
+        ...(classes.disciplines ? { disciplines: classes.disciplines } : {}),
+        ...(noticeChanged ? { scheduleNotice: notice } : {}),
         ...(cleanedDisciplines ? { disciplines: cleanedDisciplines } : {}),
         syncBaseline: {
           ...(bookPd.syncBaseline || {}),
           fromShow: toBook.baseline,
           classDates: classDates.baseline,
+          knownClasses: classes.known,
         },
       };
       const { error } = await supabase.from('projects').update({ project_data: merged }).eq('id', book.id);

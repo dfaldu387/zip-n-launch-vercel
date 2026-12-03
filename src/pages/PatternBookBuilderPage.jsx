@@ -24,6 +24,7 @@ import GenerateBookDialog from '@/components/pbb/GenerateBookDialog';
 import { ClassConfiguration } from '@/components/pbb/ClassConfiguration';
 import { useAnalytics } from '@/components/AnalyticsProvider';
 import { UsageLimitGate } from '@/components/shared/UsageLimitGate';
+import ScheduleReviewNotice from '@/components/pbb/ScheduleReviewNotice';
 
 const steps = [
     { id: 1, name: 'Event Setup', icon: GitMerge },
@@ -69,7 +70,7 @@ const PatternBookBuilderPage = () => {
         refreshDisciplineLibrary,
         unlockSection,
         existingProjects,
-        scheduleUpdate,
+        linkedSchedule,
         applyScheduleChanges,
     } = usePatternBookBuilder(projectId);
 
@@ -78,14 +79,6 @@ const PatternBookBuilderPage = () => {
     const isProjectLocked = ['Locked', 'Final', 'Lock & Approve Mode', 'Publication']
         .includes(formData.projectStatus);
     const isReadOnly = isPreviewMode || isJudgeViewMode || isProjectLocked;
-
-    // "2026-12-05" -> "Sat, Dec 5" (no timezone shift)
-    const prettyDay = (iso) => {
-        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
-        if (!m) return iso || '';
-        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-            .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    };
 
     const [isSaving, setIsSaving] = useState(false);
     const [isGenerateDialogOpen, setIsGenerateDialogOpen] = useState(false);
@@ -147,6 +140,19 @@ const PatternBookBuilderPage = () => {
             await createOrUpdateProject();
             prevStep();
         }
+    };
+
+    // A book linked to a show goes back to that show, any other book to the manager.
+    const linkedShowId = formData.linkedShowProjectId || formData.linkedProjectId || null;
+    const [isLeaving, setIsLeaving] = useState(false);
+    const handleLeaveBuilder = async () => {
+        setIsLeaving(true);
+        // Keep unsaved work. A book that was never saved is not created just by leaving.
+        if (projectId && !isProjectLocked && !(await createOrUpdateProject())) {
+            setIsLeaving(false);
+            return;
+        }
+        navigate(linkedShowId ? `/horse-show-manager/show/${linkedShowId}` : '/horse-show-manager');
     };
 
     const handleSaveProject = async () => {
@@ -395,6 +401,14 @@ const PatternBookBuilderPage = () => {
             <div className="min-h-screen bg-background text-foreground">
                 <Navigation />
                 <main className="container mx-auto px-4 py-4">
+                    {!isPreviewMode && !isJudgeViewMode && (
+                        <div className="max-w-7xl mx-auto">
+                            <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground" onClick={handleLeaveBuilder} disabled={isLeaving}>
+                                {isLeaving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <ArrowLeft className="mr-1.5 h-4 w-4" />}
+                                {linkedShowId ? 'Back to show' : 'Back to Manager'}
+                            </Button>
+                        </div>
+                    )}
                     <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="text-center mb-4">
                         <BookCopy className="mx-auto h-12 w-12 text-primary mb-2" />
                         <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-foreground">Pattern Book Builder</h1>
@@ -408,23 +422,15 @@ const PatternBookBuilderPage = () => {
                                 <span>This {formData.projectStatus === 'Final' ? 'published' : 'locked'} pattern book is read-only. Every step is view-only — unlock it on Step 8 (Save &amp; Manage) to edit.</span>
                             </div>
                         )}
-                        {isProjectLocked && scheduleUpdate?.changes?.length > 0 && (
-                            <div className="mb-4 rounded-md border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-100">
-                                <p className="font-semibold">The Schedule has changed since this book was locked.</p>
-                                <ul className="mt-2 space-y-1 text-xs">
-                                    {scheduleUpdate.changes.slice(0, 12).map((c, i) => (
-                                        <li key={i}>
-                                            {c.discipline} · {c.className}{c.go === 2 ? ' (Go 2)' : ''}: {prettyDay(c.from) || 'no date'} → <strong>{prettyDay(c.to)}</strong>
-                                        </li>
-                                    ))}
-                                    {scheduleUpdate.changes.length > 12 && <li>…and {scheduleUpdate.changes.length - 12} more</li>}
-                                </ul>
-                                {scheduleUpdate.canApply ? (
-                                    <Button size="sm" className="mt-3" onClick={applyScheduleChanges}>Update book from Schedule</Button>
-                                ) : (
-                                    <p className="mt-2 text-xs">Only the show owner can update this locked book from the Schedule.</p>
-                                )}
-                            </div>
+                        {!isPreviewMode && !isJudgeViewMode && (
+                            <ScheduleReviewNotice
+                                showPd={linkedSchedule?.showPd}
+                                bookData={formData}
+                                isLocked={isProjectLocked}
+                                canApply={!!linkedSchedule?.canApply}
+                                onApply={applyScheduleChanges}
+                                onDismiss={() => setFormData(prev => ({ ...prev, scheduleNotice: null }))}
+                            />
                         )}
                         <Card className={`glass-effect ${isReadOnly ? 'opacity-75' : ''}`}>
                             {/* Lock the whole builder in one place: a disabled fieldset turns off every

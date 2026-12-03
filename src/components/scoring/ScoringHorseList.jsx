@@ -16,7 +16,7 @@ import ScoringHorseCard from '@/components/scoring/ScoringHorseCard';
  * The horses on one score sheet: add a horse by back number (step 3b), then score it
  * (step 3c). Scores and penalties are saved the moment they change.
  */
-const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers }) => {
+const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers }) => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [completedAt, setCompletedAt] = useState(null);
@@ -267,7 +267,7 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers }) => {
                         {pos + 1}
                       </span>
                     )}
-                    {i + 1}. {m}
+                    {ownNumbers ? m : `${i + 1}. ${m}`}
                   </button>
                 );
               })}
@@ -364,6 +364,7 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers }) => {
             entry={x}
             rules={rules}
             maneuvers={maneuvers}
+            ownNumbers={ownNumbers}
             placing={placings.ranked.find((r) => r.id === x.id)?.placing ?? null}
             onChange={(patch) => change(x.id, patch)}
             onRemove={() => remove(x.id)}

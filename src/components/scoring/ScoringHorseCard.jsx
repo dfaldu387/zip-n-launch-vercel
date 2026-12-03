@@ -13,7 +13,7 @@ const selectClass = 'h-9 w-full min-w-[64px] rounded-md border bg-background px-
  * One horse on the score sheet: a score and a penalty box for every maneuver, and the
  * totals. Every change is saved straight away through `onChange`.
  */
-const ScoringHorseCard = ({ entry, rules, maneuvers, placing, onChange, onRemove, onDone, onBackNumber, classCompleted }) => {
+const ScoringHorseCard = ({ entry, rules, maneuvers, placing, onChange, onRemove, onDone, onBackNumber, classCompleted, ownNumbers }) => {
   const [confirming, setConfirming] = useState(false);
   // Pencil next to the back number: edit it in place.
   const [editingBn, setEditingBn] = useState(false);
@@ -193,7 +193,7 @@ const ScoringHorseCard = ({ entry, rules, maneuvers, placing, onChange, onRemove
                 <th key={m} className="min-w-[72px] px-1 py-1.5 font-medium leading-tight">
                   {isFinalCol(i)
                     ? <span className="rounded bg-violet-100 px-1.5 py-0.5 text-violet-900 dark:bg-violet-900/60 dark:text-violet-100">{m}</span>
-                    : <><span className="text-muted-foreground">{i + 1}.</span> {m}</>}
+                    : ownNumbers ? m : <><span className="text-muted-foreground">{i + 1}.</span> {m}</>}
                 </th>
               ))}
             </tr>

@@ -13,7 +13,7 @@ import {
   CalendarDays, FileText, FileBarChart, DollarSign, LayoutGrid, Building2,
   Radio, Award, Edit, ChevronRight, Users, ClipboardList,
   BarChart3, Warehouse, Check, Lock, Circle, ChevronDown, BookOpen,
-  Download, Unlock, ShieldAlert, Link2, Plus,
+  Download, Unlock, ShieldAlert, Link2, Plus, Globe,
 } from 'lucide-react';
 import {
   Dialog,
@@ -28,7 +28,8 @@ import { generateShowPacketPdf } from '@/lib/showPacketPdfGenerator';
 import { getAllClassItems } from '@/lib/showBillUtils';
 import { useModuleStatus } from '@/hooks/useModuleStatus';
 import { MODULE_STATUS, STATUS_META, migrateLegacyStatus, canGeneratePdf } from '@/lib/moduleStatusService';
-import { syncShowAndBook } from '@/lib/showBookSync';
+import { syncShowAndBook, computeScheduleChanges } from '@/lib/showBookSync';
+import { findScheduleMismatches, hasMismatch } from '@/lib/scheduleBookDiff';
 import { NOT_ARCHIVED_FILTER } from '@/lib/archivedProjects';
 import { ModuleStatusBadge } from '@/components/show-builder/ModuleStatusBadge';
 import {
@@ -40,7 +41,7 @@ import {
 
 /* ── Module card ── */
 
-const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue', status, statusReadOnly, statusReadOnlyReason, moduleKey, onStatusChange, comingSoon, isShowLocked, isSectionLocked, noStatus }) => {
+const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue', status, statusReadOnly, statusReadOnlyReason, moduleKey, onStatusChange, comingSoon, isShowLocked, isSectionLocked, noStatus, needsReview }) => {
   const { toast } = useToast();
   const colorMap = {
     blue: 'bg-blue-100 dark:bg-blue-950/40 text-blue-600',
@@ -119,6 +120,9 @@ const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
+                {needsReview && (
+                  <Badge variant="outline" className="mt-2 text-xs bg-amber-50 text-amber-800 border-amber-300">Needs review: does not match the Schedule</Badge>
+                )}
               </div>
               <ChevronRight className={cn('h-4 w-4 shrink-0 mt-1', (isShowLocked || isSectionLocked) ? 'text-muted-foreground/30' : 'text-muted-foreground')} />
             </div>
@@ -407,6 +411,11 @@ const ShowWorkspacePage = () => {
   const showNumber = pd.showNumber;
   const displayName = `${showName}${showNumber ? ` #${showNumber}` : ''}`;
   const linkedBook = findLinkedPatternBook(showId, patternBooks);
+  const bookNeedsReview = !!linkedBook && (
+    !!linkedBook.project_data?.scheduleNotice
+    || computeScheduleChanges(pd, linkedBook.project_data).length > 0
+    || hasMismatch(findScheduleMismatches(pd, linkedBook.project_data))
+  );
 
   const modules = [
     {
@@ -421,6 +430,7 @@ const ShowWorkspacePage = () => {
             ? `Opens "${linkedBook.project_name || 'Untitled'}" — pattern PDFs and score sheets.`
             : 'Choose which pattern book belongs to this show.',
           color: 'indigo',
+          needsReview: bookNeedsReview,
           // Status is owned by the book itself — mirror it, don't edit it here.
           ...(linkedBook
             ? {
@@ -459,10 +469,14 @@ const ShowWorkspacePage = () => {
             ? { to: `/horse-show-manager/patterns-scoresheets/${showId}` }
             : { onClick: () => setIsLinkDialogOpen(true) }),
         },
+        // accessKeys: a Section Admin who already has one of these sections may open it.
+        { key: 'scoringPortal', icon: FileBarChart, title: 'Scoring Portal', description: 'Score classes live, run time sheets and print class sheets.', to: `/horse-show-manager/scoring-portal/${showId}?from=show`, color: 'indigo', noStatus: true, blockedByShowLock: true, accessKeys: ['patternsScoresheets', 'results'] },
         { key: 'results', icon: ClipboardList, title: 'Results Entry', description: 'Enter class results, placings, and scores from the schedule.', to: `/horse-show-manager/results-management/${showId}`, color: 'amber' },
         { key: 'awards', icon: Award, title: 'Awards Management', description: 'Configure awards, ribbons, and trophies.', to: `/horse-show-manager/awards-management/${showId}`, color: 'violet' },
         { key: 'equipment', icon: Radio, title: 'Equipment Management', description: 'Plan and track equipment needs across arenas.', to: `/horse-show-manager/equipment-planning/${showId}`, color: 'amber' },
         { key: 'financials', icon: BarChart3, title: 'Financials & Analytics', description: 'View financial projections, revenue, and analytics.', to: `/horse-show-manager/financials/${showId}`, color: 'rose' },
+        // Same saved data as Housing and the Pattern Book; stays editable on a locked show, as Step 8 does.
+        { key: 'publicBranding', icon: Globe, title: 'Event & Public Branding Links', description: 'Cover image, public page details, booking link and QR code.', to: `/horse-show-manager/public-branding/${showId}`, color: 'sky', noStatus: true, accessKeys: ['housing'] },
       ],
     },
     {
@@ -736,8 +750,8 @@ const ShowWorkspacePage = () => {
                     {...mod}
                     moduleKey={mod.key}
                     onStatusChange={changeModuleStatus}
-                    isShowLocked={isShowLocked && !mod.noStatus}
-                    isSectionLocked={isSectionOnlyAdmin && !mySections.includes(mod.key)}
+                    isShowLocked={isShowLocked && (!mod.noStatus || mod.blockedByShowLock)}
+                    isSectionLocked={isSectionOnlyAdmin && ![mod.key, ...(mod.accessKeys || [])].some((k) => mySections.includes(k))}
                   />
                 ))}
               </div>

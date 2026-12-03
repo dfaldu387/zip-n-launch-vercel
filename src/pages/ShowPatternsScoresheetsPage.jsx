@@ -85,7 +85,7 @@ const ShowPatternsScoresheetsPage = () => {
             Back to show
           </Button>
           <span className="truncate text-sm text-muted-foreground">{showName} · Patterns &amp; Scoresheets</span>
-          <Button variant="outline" size="sm" className="ml-auto" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}`)}>
+          <Button variant="outline" size="sm" className="ml-auto" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}?from=patterns`)}>
             <ClipboardList className="mr-1.5 h-4 w-4" />
             Scoring Portal
           </Button>
