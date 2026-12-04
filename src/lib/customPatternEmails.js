@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabaseClient';
+import { invokeAsUser } from '@/lib/edgeFunctions';
 
 /**
  * Builds an opaque, URL-safe token that encodes the project + recipient EMAIL so
@@ -323,9 +323,10 @@ export async function sendCustomPatternRequests(formData, options = {}) {
         uploadLink,
       };
 
-      const { data, error } = await supabase.functions.invoke(
+      // Sent with the signed-in user's token so the function can check who is asking.
+      const { data, error } = await invokeAsUser(
         'send-custom-pattern-request',
-        { body: JSON.stringify(payload) },
+        JSON.stringify(payload),
       );
 
       if (error || data?.error) {

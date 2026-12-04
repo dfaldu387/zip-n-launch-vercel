@@ -18,6 +18,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { stampModuleStatusOnSave } from '@/lib/moduleStatusService';
+import { updateProjectData } from '@/lib/updateProjectData';
 import { getAssignedStallsForBooking, unassignBookingStalls } from '@/lib/stallAssignment';
 import { computeBookingTotal } from '@/lib/bookingPricing';
 import { cn } from '@/lib/utils';
@@ -326,39 +327,44 @@ const CheckInPage = () => {
         if (!show) return;
         setIsSaving(true);
         try {
-            const updatedBookings = bookings.map(b =>
-                b.id === bookingId
-                    ? {
-                        ...b,
-                        status: newStatus,
-                        ...(newStatus === 'checked_in' ? { checkedInAt: new Date().toISOString() } : {}),
-                        ...(newStatus === 'checked_out' ? { checkedOutAt: new Date().toISOString() } : {}),
-                    }
-                    : b
-            );
-            // Cancelling gives the stalls back, exactly as it does in Housing &
-            // Grounds. Without this the stalls stayed pinned to the cancelled booking
-            // and could never be re-sold — and the gate is the most likely place for a
-            // cancellation to be entered.
-            let updatedBarns = stalling.barns || [];
             let releasedStalls = 0;
-            if (newStatus === 'cancelled') {
-                releasedStalls = updatedBarns.reduce(
-                    (sum, barn) => sum + (barn.stalls || []).filter(s => s.bookingId === bookingId).length,
-                    0
+            // Built on the newest saved copy, so a booking or payment that arrived
+            // while this gate screen was open is kept.
+            const updatedData = await updateProjectData(supabase, show.id, (latest) => {
+                const latestStalling = latest.stallingService || {};
+                const latestBookings = latestStalling.bookings || [];
+                if (!latestBookings.some(b => b.id === bookingId)) {
+                    throw new Error('This booking no longer exists. Refresh the page.');
+                }
+                const updatedBookings = latestBookings.map(b =>
+                    b.id === bookingId
+                        ? {
+                            ...b,
+                            status: newStatus,
+                            ...(newStatus === 'checked_in' ? { checkedInAt: new Date().toISOString() } : {}),
+                            ...(newStatus === 'checked_out' ? { checkedOutAt: new Date().toISOString() } : {}),
+                        }
+                        : b
                 );
-                if (releasedStalls > 0) updatedBarns = unassignBookingStalls(updatedBarns, bookingId);
-            }
+                // Cancelling gives the stalls back, exactly as it does in Housing &
+                // Grounds. Without this the stalls stayed pinned to the cancelled booking
+                // and could never be re-sold — and the gate is the most likely place for a
+                // cancellation to be entered.
+                let updatedBarns = latestStalling.barns || [];
+                releasedStalls = 0;
+                if (newStatus === 'cancelled') {
+                    releasedStalls = updatedBarns.reduce(
+                        (sum, barn) => sum + (barn.stalls || []).filter(s => s.bookingId === bookingId).length,
+                        0
+                    );
+                    if (releasedStalls > 0) updatedBarns = unassignBookingStalls(updatedBarns, bookingId);
+                }
 
-            const updatedData = stampModuleStatusOnSave({
-                ...show.project_data,
-                stallingService: { ...stalling, bookings: updatedBookings, barns: updatedBarns },
-            }, 'housing');
-            const { error } = await supabase
-                .from('projects')
-                .update({ project_data: updatedData })
-                .eq('id', show.id);
-            if (error) throw error;
+                return stampModuleStatusOnSave({
+                    ...latest,
+                    stallingService: { ...latestStalling, bookings: updatedBookings, barns: updatedBarns },
+                }, 'housing');
+            });
             setShow(prev => ({ ...prev, project_data: updatedData }));
             toast({
                 title: 'Status updated',
@@ -371,7 +377,7 @@ const CheckInPage = () => {
         } finally {
             setIsSaving(false);
         }
-    }, [show, stalling, bookings, toast]);
+    }, [show, toast]);
 
     const enterFullscreen = () => {
         const el = document.documentElement;

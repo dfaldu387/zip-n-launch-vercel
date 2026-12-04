@@ -59,12 +59,24 @@ import PatternPortalDetailDialog from '@/components/customer-portal/PatternPorta
 import PatternBookDownloadDialog from '@/components/PatternBookDownloadDialog';
 import { getPatternSelectionForAssoc, isAssocKeyedEntry, forEachPatternSelection, getForcedAssocForDivision, detectShowAssociations } from '@/lib/patternSelectionHelpers';
 import { SendPatternEmailDialog } from '@/components/pattern-hub/SendPatternEmailDialog';
+import { updateProjectData } from '@/lib/updateProjectData';
 import CoverColorDialog from '@/components/customer-portal/CoverColorDialog';
 import DueDateDialog from '@/components/customer-portal/DueDateDialog';
 import ContractCard from '@/components/customer-portal/ContractCard';
 import PatternBookDialogContent from '@/components/customer-portal/PatternBookDialogContent';
 
 // Collapsible Folder for Pattern Folder section
+// Changes only these fields on the newest saved copy of the project.
+const saveProjectField = async (projectId, fields, toast) => {
+    try {
+        await updateProjectData(supabase, projectId, (latest) => ({ ...latest, ...fields }));
+        return true;
+    } catch (error) {
+        toast({ title: 'Save failed', description: error.message, variant: 'destructive' });
+        return false;
+    }
+};
+
 const PatternFolderItem = ({ project, onRefresh, currentUserName, isPastPatternPortal = false }) => {
     const navigate = useNavigate();
     const { toast } = useToast();
@@ -186,31 +198,19 @@ const PatternFolderItem = ({ project, onRefresh, currentUserName, isPastPatternP
 
     const handleSelectColor = async (color) => {
         setCoverColor(color);
-        const updatedData = { ...project.project_data, coverColor: color };
-        await supabase
-            .from('projects')
-            .update({ project_data: updatedData })
-            .eq('id', project.id);
+        if (!await saveProjectField(project.id, { coverColor: color }, toast)) return;
         setCoverDialogOpen(false);
     };
 
     const handleRemoveCover = async () => {
         setCoverColor(null);
-        const updatedData = { ...project.project_data, coverColor: null };
-        await supabase
-            .from('projects')
-            .update({ project_data: updatedData })
-            .eq('id', project.id);
+        if (!await saveProjectField(project.id, { coverColor: null }, toast)) return;
         setCoverDialogOpen(false);
     };
 
     const handleSaveDueDate = async (date) => {
         setDueDate(date);
-        const updatedData = { ...project.project_data, dueDate: date };
-        await supabase
-            .from('projects')
-            .update({ project_data: updatedData })
-            .eq('id', project.id);
+        if (!await saveProjectField(project.id, { dueDate: date }, toast)) return;
         toast({ title: "Due date updated", description: date ? `Due date set to ${format(new Date(date), 'MMM d, yyyy')}` : "Due date removed" });
     };
 
@@ -2127,31 +2127,19 @@ const ProjectCard = ({ project, menuType = 'full', onRefresh, isPastPatternPorta
 
     const handleSelectColor = async (color) => {
         setCoverColor(color);
-        const updatedData = { ...project.project_data, coverColor: color };
-        await supabase
-            .from('projects')
-            .update({ project_data: updatedData })
-            .eq('id', project.id);
+        if (!await saveProjectField(project.id, { coverColor: color }, toast)) return;
         setCoverDialogOpen(false);
     };
 
     const handleRemoveCover = async () => {
         setCoverColor(null);
-        const updatedData = { ...project.project_data, coverColor: null };
-        await supabase
-            .from('projects')
-            .update({ project_data: updatedData })
-            .eq('id', project.id);
+        if (!await saveProjectField(project.id, { coverColor: null }, toast)) return;
         setCoverDialogOpen(false);
     };
 
     const handleSaveDueDate = async (date) => {
         setDueDate(date);
-        const updatedData = { ...project.project_data, dueDate: date };
-        await supabase
-            .from('projects')
-            .update({ project_data: updatedData })
-            .eq('id', project.id);
+        if (!await saveProjectField(project.id, { dueDate: date }, toast)) return;
         toast({ title: "Due date updated", description: date ? `Due date set to ${format(new Date(date), 'MMM d, yyyy')}` : "Due date removed" });
     };
 

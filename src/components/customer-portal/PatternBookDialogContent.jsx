@@ -3731,7 +3731,7 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                             : null;
                         if (!patternSelection && disciplineSelections && groupId) {
                             const matchingGroupKey = Object.keys(disciplineSelections).find(key => {
-                                return key === groupId || key === `group-${groupIndex}`;
+                                return key === groupId || key === `group-${gIdx}`;
                             });
                             if (matchingGroupKey) patternSelection = getPatternSelectionForAssoc(disciplineSelections, matchingGroupKey, assocNormForDiv);
                         }

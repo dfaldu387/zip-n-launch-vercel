@@ -11,6 +11,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { useToast } from '@/components/ui/use-toast';
 import { stampModuleStatusOnSave, isWizardReadOnly } from '@/lib/moduleStatusService';
+import { updateProjectData } from '@/lib/updateProjectData';
 import { ModuleLockGuard } from '@/components/shared/ModuleLockGuard';
 
 const ResultsManagementPage = () => {
@@ -61,12 +62,11 @@ const ResultsManagementPage = () => {
         if (!selectedShow || isReadOnly) return; // a locked section must never write back
         setIsSaving(true);
         try {
-            const dataWithStatus = stampModuleStatusOnSave(updatedProjectData, 'results');
-            const { error } = await supabase
-                .from('projects')
-                .update({ project_data: dataWithStatus })
-                .eq('id', selectedShow.id);
-            if (error) throw error;
+            // Only `results` is this page's; everything else comes from the newest copy.
+            const dataWithStatus = await updateProjectData(supabase, selectedShow.id, (latest) => {
+                if (isWizardReadOnly(latest, 'results')) throw new Error('Results Entry has been locked. Refresh the page.');
+                return stampModuleStatusOnSave({ ...latest, results: updatedProjectData.results }, 'results');
+            });
             setSelectedShow(prev => ({ ...prev, project_data: dataWithStatus }));
             setShows(prev => prev.map(s => s.id === selectedShow.id ? { ...s, project_data: dataWithStatus } : s));
             toast({ title: 'Results Saved', description: 'All results data has been saved successfully.' });

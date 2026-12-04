@@ -232,7 +232,7 @@ const isDisciplineComplete = (pbbDiscipline, isOpenShowMode, mergedDisciplines) 
 };
 
 
-const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMode, formData, associationsData, divisionsData, setFormData, isOpen, onDuplicate, groupingEnabled = true }) => {
+const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMode, formData, associationsData, divisionsData, setFormData, isOpen, onDuplicate, onCollapse, groupingEnabled = true }) => {
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: pbbDiscipline.id });
     const style = {
         transform: CSS.Transform.toString(transform),
@@ -529,7 +529,7 @@ const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMo
                         divisionsData={divisionsData}
                         isComplete={isComplete}
                         groupingEnabled={groupingEnabled}
-                        onAutoGroupComplete={() => setOpenAccordion(null)}
+                        onAutoGroupComplete={onCollapse}
                     />
                 </AccordionContent>
             </AccordionItem>
@@ -727,6 +727,7 @@ export const ClassConfiguration = ({ formData, setFormData, isOpenShowMode, asso
                                 setFormData={setFormData}
                                 isOpen={openAccordion}
                                 onDuplicate={handleDuplicateDiscipline}
+                                onCollapse={() => setOpenAccordion(null)}
                                 groupingEnabled={groupingEnabled}
                             />
                         );

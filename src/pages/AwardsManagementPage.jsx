@@ -23,6 +23,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { cn } from '@/lib/utils';
 import { stampModuleStatusOnSave, isWizardReadOnly } from '@/lib/moduleStatusService';
+import { updateProjectData } from '@/lib/updateProjectData';
 import { ModuleLockGuard } from '@/components/shared/ModuleLockGuard';
 import { v4 as uuidv4 } from 'uuid';
 import { useToast } from '@/components/ui/use-toast';
@@ -637,15 +638,13 @@ const AwardsManagementPage = () => {
         if (!selectedShow || isReadOnly) return; // a locked section must never write back
         setIsSaving(true);
         try {
-            const updatedData = stampModuleStatusOnSave({
-                ...selectedShow.project_data,
-                awardsManagement: { classAwards, specialAwards, highPointAwards },
-            }, 'awards');
-            const { error } = await supabase
-                .from('projects')
-                .update({ project_data: updatedData })
-                .eq('id', selectedShow.id);
-            if (error) throw error;
+            const updatedData = await updateProjectData(supabase, selectedShow.id, (latest) => {
+                if (isWizardReadOnly(latest, 'awards')) throw new Error('Awards Management has been locked. Refresh the page.');
+                return stampModuleStatusOnSave({
+                    ...latest,
+                    awardsManagement: { classAwards, specialAwards, highPointAwards },
+                }, 'awards');
+            });
             setSelectedShow(prev => ({ ...prev, project_data: updatedData }));
             setShows(prev => prev.map(s => s.id === selectedShow.id ? { ...s, project_data: updatedData } : s));
             toast({ title: 'Awards Saved', description: 'All awards data has been saved successfully.' });
