@@ -190,6 +190,11 @@ export function createShowBillItem(type, overrides = {}) {
   return { ...(defaults[type] || defaults.custom), ...overrides };
 }
 
+// "Show class numbers" in Schedule Layout. Off = the showbill has no numbers, so no other screen shows any.
+export function classNumbersShown(projectData) {
+  return (projectData?.layoutSettings?.showNumbers ?? projectData?.showBill?.settings?.showNumbers ?? true) !== false;
+}
+
 // Renumber all classBox items sequentially (skips closed arenas)
 export function renumberShowBill(showBill) {
   if (!showBill) return showBill;

@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { parseDivisionId, getAllClassItems } from '@/lib/showBillUtils';
+import { parseDivisionId, getAllClassItems, classNumbersShown } from '@/lib/showBillUtils';
 
 const norm = (s) => String(s || '').trim().toLowerCase();
 const stripCustomPrefix = (s) => (s || '').startsWith('custom-') ? s.substring(7) : (s || '');
@@ -53,6 +53,7 @@ export function getScheduledClasses(formData) {
   }
 
   const scheduled = [];
+  const numbered = classNumbersShown(formData);
 
   for (const day of showBill.days) {
     for (const arena of day.arenas || []) {
@@ -72,7 +73,7 @@ export function getScheduledClasses(formData) {
 
         scheduled.push({
           itemId: item.id,
-          classNumber: item.number,
+          classNumber: numbered ? item.number : null,
           className,
           dayId: day.id,
           dayLabel: day.label,

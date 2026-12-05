@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { classNumbersShown } from '@/lib/showBillUtils';
 import { Link, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { ArrowLeft, Loader2, Trophy, FileText, Eye, Search, Lock } from 'lucide-react';
@@ -205,7 +206,7 @@ const ShowResultsPage = () => {
                                 {finalResults.map((result, idx) => (
                                     <div key={idx} className="rounded-lg border bg-background/50 overflow-hidden">
                                         <div className="px-4 py-2 bg-muted/50 font-medium text-sm flex items-center gap-2">
-                                            <span className="font-mono text-muted-foreground">#{result.classNumber}</span>
+                                            {classNumbersShown(project?.project_data) && result.classNumber != null && <span className="font-mono text-muted-foreground">#{result.classNumber}</span>}
                                             <span>{result.className}</span>
                                             {result.scoringType === 'timed' && <Badge variant="outline" className="text-[10px]">Timed</Badge>}
                                             {result.scoringType === 'scored' && <Badge variant="outline" className="text-[10px]">Scored</Badge>}

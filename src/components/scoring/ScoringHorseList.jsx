@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Plus, CheckCircle2, Lock, Unlock } from 'lucide-react';
+import { Loader2, Plus, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
 import { tieGroups, manualStep } from '@/lib/manualTies';
+import TiebreakerBox, { useTiebreakers } from '@/components/scoring/TiebreakerBox';
 import ManualTiePanel from '@/components/scoring/ManualTiePanel';
 import { useManualOrder } from '@/components/scoring/useManualOrder';
 import { nextWorkOrder, cleanBackNumber, buildPlacings, formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
@@ -48,58 +49,12 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers }) =>
     return () => clearTimeout(t);
   }, [scrollToId, entries]);
 
-  // Tiebreaker chosen by the judge for this class: an ordered list of steps ([] = none).
-  // The two tiebreakers are locked: 1) overall penalty score (lower wins), 2) maneuver scores.
-  // Only the maneuver order can be changed.
-  const [savedOrder, setSavedOrder] = useState([]);
-  const baseTiebreak = useMemo(
-    () => [{ type: 'penalties' }, { type: 'maneuvers', order: savedOrder }],
-    [savedOrder],
-  );
+  // First / Second tiebreaker chosen by the judge for this class.
+  const tb = useTiebreakers(showId, sheetKey);
+  const baseTiebreak = tb.steps;
   // Last resort: the judge's hand-set order for horses that are still tied.
   const [manualOrder, saveManualOrder] = useManualOrder(showId, sheetKey);
   const tiebreak = useMemo(() => [...baseTiebreak, manualStep(manualOrder)], [baseTiebreak, manualOrder]);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase.from('scoring_class_settings')
-        .select('tiebreak').eq('show_id', showId).eq('sheet_key', sheetKey).maybeSingle();
-      const saved = Array.isArray(data?.tiebreak) ? data.tiebreak.find((t) => t.type === 'maneuvers') : null;
-      if (cancelled) return;
-      const order = Array.isArray(saved?.order) ? saved.order : [];
-      setSavedOrder(order);
-      // A class that already has an order opens locked, so it can't be changed by accident.
-      setTbLocked(typeof saved?.locked === 'boolean' ? saved.locked : order.length > 0);
-    })();
-    return () => { cancelled = true; };
-  }, [showId, sheetKey]);
-
-  // Lock / Unlock for the maneuver order. Saved with the class so it survives a reload.
-  const [tbLocked, setTbLocked] = useState(true);
-  const saveTiebreakSettings = async (order, locked) => {
-    const beforeOrder = savedOrder;
-    const beforeLocked = tbLocked;
-    setSavedOrder(order);
-    setTbLocked(locked);
-    const { error } = await supabase.from('scoring_class_settings').upsert(
-      {
-        show_id: showId, sheet_key: sheetKey,
-        tiebreak: [{ type: 'penalties' }, { type: 'maneuvers', order, locked }],
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'show_id,sheet_key' },
-    );
-    if (error) {
-      setSavedOrder(beforeOrder);
-      setTbLocked(beforeLocked);
-      toast({ title: 'Could not save the tiebreaker', description: error.message, variant: 'destructive' });
-    }
-  };
-  const setManeuverOrder = (order) => { if (!tbLocked) saveTiebreakSettings(order, false); };
-  const toggleTbLock = () => saveTiebreakSettings(savedOrder, !tbLocked);
-  const maneuverOrder = savedOrder;
-  const hasManeuvers = true;
-
   const tied = useMemo(
     () => tieGroups(
       buildPlacings(entries, rules.starting_score, maneuvers.length, baseTiebreak).ranked,
@@ -222,63 +177,7 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers }) =>
 
   return (
     <div className="mb-4">
-      <div className="mb-3 rounded-lg border px-4 py-2 text-sm">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="font-medium">Tiebreakers</span>
-          {['Overall penalty score', 'Maneuver scores'].map((label, n) => (
-            <span key={label} className="flex items-center gap-2">
-              <span className="text-muted-foreground">{n === 0 ? 'First' : 'Second'}</span>
-              <span className="inline-flex h-9 items-center rounded-md border bg-muted px-3 text-sm">{label}</span>
-            </span>
-          ))}
-          <Button
-            size="sm"
-            variant={tbLocked ? 'outline' : 'default'}
-            className="ml-auto"
-            onClick={toggleTbLock}
-            title={tbLocked ? 'Unlock to change the maneuver order' : 'Lock the maneuver order'}
-          >
-            {tbLocked ? <><Unlock className="mr-1.5 h-4 w-4" />Unlock</> : <><Lock className="mr-1.5 h-4 w-4" />Lock</>}
-          </Button>
-        </div>
-        {hasManeuvers && (
-          <div className="mt-2">
-            <p className="mb-1.5 text-xs text-muted-foreground">
-              Maneuver scores: click the maneuvers in the order to check. The higher score on the first one that differs wins. Penalties do not count.
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {maneuvers.map((m, i) => {
-                const pos = maneuverOrder.indexOf(i);
-                const on = pos >= 0;
-                return (
-                  <button
-                    key={`${m}-${i}`}
-                    type="button"
-                    onClick={() => {
-                      if (tbLocked) { toast({ title: 'The tiebreaker is locked', description: 'Click Unlock (top right of this box) to change the order.' }); return; }
-                      setManeuverOrder(on ? maneuverOrder.filter((x) => x !== i) : [...maneuverOrder, i]);
-                    }}
-                    aria-disabled={tbLocked}
-                    className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs ${tbLocked ? 'cursor-not-allowed opacity-70' : ''} ${on ?'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
-                    title={on ? 'Click to take out of the order' : 'Click to add to the order'}
-                  >
-                    {on && (
-                      <span className="inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-white px-1 text-[10px] font-bold text-primary" title={`Checked number ${pos + 1}`}>
-                        {pos + 1}
-                      </span>
-                    )}
-                    {ownNumbers ? m : `${i + 1}. ${m}`}
-                  </button>
-                );
-              })}
-              {maneuverOrder.length > 0 && !tbLocked && (
-                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setManeuverOrder([])}>Clear order</Button>
-              )}
-            </div>
-            {maneuverOrder.length === 0 && <p className="mt-1 text-xs text-amber-700">No maneuver order chosen yet, so this tiebreaker does nothing.{tbLocked ? ' It is locked: click Unlock to choose.' : ''}</p>}
-          </div>
-        )}
-      </div>
+      <TiebreakerBox tb={tb} maneuvers={maneuvers} ownNumbers={ownNumbers} />
 
       <ManualTiePanel groups={tied} order={manualOrder} onChange={saveManualOrder} disabled={!!completedAt} />
 

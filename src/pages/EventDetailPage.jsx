@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { classNumbersShown } from '@/lib/showBillUtils';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Calendar, MapPin, Award, BookOpen, Share2, Twitter, Facebook, ExternalLink, Clock, Users, Trophy, Loader2, Building2, Mail, Phone, FileText, Image as ImageIcon, ZoomIn, Download, Printer, ShoppingCart } from 'lucide-react';
@@ -1352,7 +1353,7 @@ const EventDetailPage = () => {
                         .map((result, idx) => (
                         <div key={idx} className="rounded-lg border bg-background/50 overflow-hidden">
                           <div className="px-4 py-2 bg-muted/50 font-medium text-sm flex items-center gap-2">
-                            <span className="font-mono text-muted-foreground">#{result.classNumber}</span>
+                            {classNumbersShown(projectData) && result.classNumber != null && <span className="font-mono text-muted-foreground">#{result.classNumber}</span>}
                             <span>{result.className}</span>
                             {result.scoringType === 'timed' && <Badge variant="outline" className="text-[10px]">Timed</Badge>}
                             {result.scoringType === 'scored' && <Badge variant="outline" className="text-[10px]">Scored</Badge>}

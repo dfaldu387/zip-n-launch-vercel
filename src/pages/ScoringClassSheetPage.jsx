@@ -184,8 +184,9 @@ const ScoringClassSheetPage = () => {
                                 </td>
                                 {s.maneuvers.map((m, n) => (
                                   <td key={`${m}-${n}`} className="border px-1 py-1 text-center">
-                                    {l.scores && l.scores[n] !== null && l.scores[n] !== undefined ? formatScore(l.scores[n]) : ''}
-                                    {l.penaltyByManeuver?.[n] ? <span className="block text-red-700">-{formatScore(l.penaltyByManeuver[n])}</span> : null}
+                                    {/* Penalty on top, score below. The top line is kept when empty so all scores line up. */}
+                                    <span className="block min-h-[1rem] text-red-700">{l.penaltyByManeuver?.[n] ? `-${formatScore(l.penaltyByManeuver[n])}` : ''}</span>
+                                    <span className="block min-h-[1rem]">{l.scores && l.scores[n] !== null && l.scores[n] !== undefined ? formatScore(l.scores[n]) : ''}</span>
                                   </td>
                                 ))}
                                 {s.showTotals && <td className="border px-2 py-1 text-center">{l.penaltyTotal ? `-${formatScore(l.penaltyTotal)}` : ''}</td>}

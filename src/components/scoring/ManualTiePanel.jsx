@@ -22,7 +22,7 @@ const ManualTiePanel = ({ groups, order, onChange, disabled = false, runoff, onB
       <p className="mb-2 text-xs text-muted-foreground">
         {runoff
           ? 'These exhibitors are tied. Press Runoff on each one to time a second ride, the fastest places first. Or use the arrows to set the order by hand, then press Tie broken.'
-          : 'These exhibitors are still tied. Use the arrows to put them in the order you want, then press Tie broken.'}
+          : `These exhibitors are still tied. Use the arrows to put them in the order you want${onBroken ? ', then press Tie broken' : '. It is saved at once'}.`}
       </p>
       <div className="flex flex-wrap gap-3">
         {groups.map((g) => (

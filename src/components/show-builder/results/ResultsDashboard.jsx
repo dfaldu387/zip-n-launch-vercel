@@ -122,7 +122,7 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
     const q = searchTerm.toLowerCase();
     return classes.filter(sc =>
       sc.className.toLowerCase().includes(q) ||
-      String(sc.classNumber).includes(q) ||
+      String(sc.classNumber ?? '').includes(q) ||
       sc.arenaName?.toLowerCase().includes(q)
     );
   };
@@ -134,7 +134,8 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
       <ClassResultsCard
         key={sc.itemId}
         classId={sc.itemId}
-        result={blankResult(sc)}
+        // The number always comes from today's Schedule, not from the saved result.
+        result={{ ...blankResult(sc), classNumber: sc.classNumber }}
         onChange={handleChange}
         showId={show?.id}
         scoringJudges={judgeMap[sc.itemId] || []}

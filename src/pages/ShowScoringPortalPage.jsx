@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, ClipboardList, ChevronRight, CheckCircle2, Filter, FileText } from 'lucide-react';
@@ -15,17 +15,28 @@ import { isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
  * Scoring Portal: one row per class + judge. Click a row to open that judge's
  * score sheet.
  */
+const NO_FILTERS = { association: '', discipline: '', division: '', go: '', judge: '', date: '', type: '', status: '' };
+
+// Where the judge was in the list, kept for this browser tab so coming back lands on the same class.
+const readSaved = (key) => {
+  try { return JSON.parse(sessionStorage.getItem(key)) || null; } catch { return null; }
+};
+
 const ShowScoringPortalPage = () => {
   const { showId } = useParams();
   const navigate = useNavigate();
   const { isLoading, show, book, rows } = useShowScoringClasses(showId);
   const [completed, setCompleted] = useState({});
   const [openKey, setOpenKey] = useState(null);
+  const [completedLoaded, setCompletedLoaded] = useState(false);
+  const [typesLoaded, setTypesLoaded] = useState(false);
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const { data } = await supabase.from('scoring_class_results').select('sheet_key, results, completed_at').eq('show_id', showId);
-      if (!cancelled) setCompleted(Object.fromEntries((data || []).map((d) => [d.sheet_key, d])));
+      if (cancelled) return;
+      setCompleted(Object.fromEntries((data || []).map((d) => [d.sheet_key, d])));
+      setCompletedLoaded(true);
     })();
     return () => { cancelled = true; };
   }, [showId]);
@@ -35,7 +46,7 @@ const ShowScoringPortalPage = () => {
   const nameKey = (assoc, name) => `${String(assoc || '').toUpperCase()}|${String(name || '').trim().toLowerCase()}`;
   const pairsKey = [...new Set(rows.map((r) => `${r.disciplineId ?? ''}~${r.associationId || ''}~${r.disciplineName || ''}`))].sort().join('^');
   useEffect(() => {
-    if (!pairsKey) return undefined;
+    if (!pairsKey) return undefined; // no rows, nothing to restore
     let cancelled = false;
     (async () => {
       const [{ data: assocs }, { data: rules }] = await Promise.all([
@@ -51,7 +62,7 @@ const ShowScoringPortalPage = () => {
       const map = {};
       (discs || []).forEach((d) => { map[nameKey(abbrById[String(d.association_id)], d.name)] = ruleById[String(d.id)]; });
       Object.keys(ruleById).forEach((id) => { map[`id:${id}`] = ruleById[id]; });
-      if (!cancelled) setTypeByKey(map);
+      if (!cancelled) { setTypeByKey(map); setTypesLoaded(true); }
     })();
     return () => { cancelled = true; };
   }, [pairsKey]);
@@ -61,7 +72,26 @@ const ShowScoringPortalPage = () => {
   };
   const typeLabel = (r) => SHEET_TYPES[typeOf(r)].label;
   const isCustom = (r) => typeOf(r) === 'general' && !!book?.project_data && isCustomPatternRow(book.project_data, r);
-  const [filters, setFilters] = useState({ association: '', discipline: '', division: '', go: '', judge: '', date: '', type: '', status: '' });
+  const filtersKey = `scoringPortalFilters:${showId}`;
+  const placeKey = `scoringPortalPlace:${showId}`;
+  const [filters, setFilters] = useState(() => ({ ...NO_FILTERS, ...readSaved(filtersKey) }));
+  useEffect(() => { sessionStorage.setItem(filtersKey, JSON.stringify(filters)); }, [filtersKey, filters]);
+  const [lastKey] = useState(() => readSaved(placeKey)?.key || null);
+  const scrollRef = useRef(null);
+  const restoredRef = useRef(false);
+  const rememberPlace = (r) => sessionStorage.setItem(placeKey, JSON.stringify({ key: r.key, top: scrollRef.current?.scrollTop || 0 }));
+  const ready = !isLoading && rows.length > 0 && completedLoaded && typesLoaded;
+  // Once the list is on screen, go back to the class that was opened last.
+  useEffect(() => {
+    if (!ready || restoredRef.current) return;
+    restoredRef.current = true;
+    const saved = readSaved(placeKey);
+    if (!saved || !scrollRef.current) return;
+    const row = [...scrollRef.current.querySelectorAll('tr[data-key]')].find((el) => el.dataset.key === saved.key);
+    if (row) row.scrollIntoView({ block: 'center' });
+    // A filter can hide that class now (for example "Not completed"): use the old position.
+    else scrollRef.current.scrollTop = saved.top || 0;
+  }, [ready, placeKey]);
   const setFilter = (k, v) => setFilters((f) => ({ ...f, [k]: v }));
   const goText = (r) => (r.goNumber ? `Go ${r.goNumber}` : '—');
   const FILTER_FIELDS = [
@@ -106,12 +136,15 @@ const ShowScoringPortalPage = () => {
   const back = () => navigate((from || sessionStorage.getItem(fromKey)) === 'show'
     ? `/horse-show-manager/show/${showId}`
     : `/horse-show-manager/patterns-scoresheets/${showId}`);
-  const open = (r) => navigate(`/horse-show-manager/scoring-portal/${showId}/sheet?key=${encodeURIComponent(r.key)}`);
+  const open = (r) => {
+    rememberPlace(r);
+    navigate(`/horse-show-manager/scoring-portal/${showId}/sheet?key=${encodeURIComponent(r.key)}`);
+  };
 
   return (
     <>
       <Helmet><title>{show?.project_name || 'Show'} - Scoring Portal</title></Helmet>
-      <div className="h-[100dvh] overflow-y-auto bg-background">
+      <div ref={scrollRef} className="h-[100dvh] overflow-y-auto bg-background">
         <Navigation />
         <div className="mx-auto max-w-7xl px-4 py-4">
           <Button variant="ghost" size="sm" className="-ml-2 mb-2 text-muted-foreground" onClick={back}>
@@ -163,7 +196,7 @@ const ShowScoringPortalPage = () => {
                 </select>
               </label>
               {anyFilter && (
-                <Button variant="outline" size="sm" className="h-9" onClick={() => setFilters({ association: '', discipline: '', division: '', go: '', judge: '', date: '', type: '', status: '' })}>
+                <Button variant="outline" size="sm" className="h-9" onClick={() => setFilters(NO_FILTERS)}>
                   Clear
                 </Button>
               )}
@@ -195,7 +228,7 @@ const ShowScoringPortalPage = () => {
                     const done = completed[r.key];
                     return (
                       <React.Fragment key={r.key}>
-                        <tr className="cursor-pointer border-t hover:bg-muted/40" onClick={() => open(r)}>
+                        <tr data-key={r.key} className={`cursor-pointer border-t hover:bg-muted/40 ${r.key === lastKey ? 'bg-primary/10' : ''}`} onClick={() => open(r)}>
                           <td className="px-3 py-3 text-muted-foreground">{r.classNumber != null ? r.classNumber : '—'}</td>
                           <td className="px-3 py-3">{r.associationId || '—'}</td>
                           <td className="px-3 py-3">{r.disciplineName}</td>
@@ -243,7 +276,7 @@ const ShowScoringPortalPage = () => {
                                 type="button"
                                 className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium hover:bg-muted"
                                 title="Whole class on one printable sheet"
-                                onClick={(e) => { e.stopPropagation(); navigate(`/horse-show-manager/scoring-portal/${showId}/class-sheet?key=${encodeURIComponent(r.key)}`); }}
+                                onClick={(e) => { e.stopPropagation(); rememberPlace(r); navigate(`/horse-show-manager/scoring-portal/${showId}/class-sheet?key=${encodeURIComponent(r.key)}`); }}
                               >
                                 <FileText className="h-3.5 w-3.5" /> Score sheet
                               </button>

@@ -6,11 +6,15 @@ import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
 import { nextWorkOrder, cleanBackNumber, formatScore, buildPlacings, setManeuverScore, addPenalty, removePenaltyOnce, sortPenaltyRules, penaltyMenuLabel, penaltyChipText } from '@/lib/scoringSheetInfo';
 import { tieGroups, manualStep } from '@/lib/manualTies';
+import TiebreakerBox, { useTiebreakers } from '@/components/scoring/TiebreakerBox';
 import ManualTiePanel from '@/components/scoring/ManualTiePanel';
 import { useManualOrder } from '@/components/scoring/useManualOrder';
 import { maneuverProgress, completedManeuvers, orderTiles, groupTiles, byWorkOrder, scorecardOf, splitManeuver, maneuverLabel } from '@/lib/scoringLive';
 import { useNavigate } from 'react-router-dom';
 import { ordinal } from '@/lib/scoreMath';
+
+// This screen only had the hand-set order before, so "Manual" stays its starting choice.
+const LIVE_TIEBREAK_SLOTS = ['manual', 'maneuvers'];
 
 // Maneuvers per row in the selection grid.
 const PER_ROW = 4;
@@ -59,17 +63,20 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
   const progress = useMemo(() => maneuverProgress(entries, count), [entries, count]);
   const completed = useMemo(() => completedManeuvers(entries, count), [entries, count]);
   const [manualOrder, saveManualOrder] = useManualOrder(showId, sheetKey);
+  const tb = useTiebreakers(showId, sheetKey, LIVE_TIEBREAK_SLOTS);
+  // The chosen tiebreakers first, then the judge's hand-set order for horses still tied.
+  const tiebreak = useMemo(() => [...tb.steps, manualStep(manualOrder)], [tb.steps, manualOrder]);
   const tiles = useMemo(
-    () => orderTiles(entries, Number(rules?.starting_score) || 0, count, selectedManeuver, [manualStep(manualOrder)]),
-    [entries, rules, count, selectedManeuver, manualOrder],
+    () => orderTiles(entries, Number(rules?.starting_score) || 0, count, selectedManeuver, tiebreak),
+    [entries, rules, count, selectedManeuver, tiebreak],
   );
   const tied = useMemo(
     () => tieGroups(
-      buildPlacings(entries, Number(rules?.starting_score) || 0, count, []).ranked,
+      buildPlacings(entries, Number(rules?.starting_score) || 0, count, tb.steps).ranked,
       manualOrder,
       (x) => ({ id: x.id, label: `#${x.backNumber}` }),
     ),
-    [entries, rules, count, manualOrder],
+    [entries, rules, count, manualOrder, tb.steps],
   );
   const groups = useMemo(
     () => (liveRanking ? groupTiles(tiles) : groupTiles(byWorkOrder(tiles), undefined, 'Exhibitors')),
@@ -138,7 +145,7 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
   // Save the placings as they are now, then go back to the class list.
   const completeClass = async () => {
     setCompleting(true);
-    const { ranked } = buildPlacings(entriesRef.current, Number(rules?.starting_score) || 0, count, [manualStep(manualOrder)]);
+    const { ranked } = buildPlacings(entriesRef.current, Number(rules?.starting_score) || 0, count, tiebreak);
     const results = ranked.map((x) => ({
       placing: x.placing, back_number: x.backNumber, work_order: x.workOrder, total: x.total, status: x.status,
     }));
@@ -336,6 +343,8 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
           )}
         </div>
       </div>
+
+      <TiebreakerBox tb={tb} maneuvers={maneuvers} />
 
       <ManualTiePanel groups={tied} order={manualOrder} onChange={saveManualOrder} disabled={!!completedAt} />
 

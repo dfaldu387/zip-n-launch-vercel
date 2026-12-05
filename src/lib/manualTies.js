@@ -35,3 +35,34 @@ export const moveInGroup = (order, group, id, dir) => {
   const rest = (order || []).filter((x) => !ids.includes(x));
   return [...rest, ...ids];
 };
+
+/** The choices for the First and Second tiebreaker. */
+export const TIEBREAK_CHOICES = [
+  { value: 'penalties', label: 'Overall penalty score' },
+  { value: 'maneuvers', label: 'Maneuver scores' },
+  { value: 'manual', label: 'Manual tie breaker' },
+];
+export const DEFAULT_TIEBREAK_SLOTS = ['penalties', 'maneuvers'];
+
+/** The saved [First, Second] choice; classes saved before the dropdowns use the default. */
+export const readTiebreakSlots = (saved, fallback = DEFAULT_TIEBREAK_SLOTS) => {
+  const slots = Array.isArray(saved) ? saved.find((t) => t?.type === 'slots') : null;
+  const valid = (v) => TIEBREAK_CHOICES.some((c) => c.value === v);
+  return slots && valid(slots.first) && valid(slots.second) ? [slots.first, slots.second] : fallback;
+};
+
+/** Change one slot. Picking what the other slot already has swaps them, so they never match. */
+export const setTiebreakSlot = (slots, index, value) => {
+  const next = [...slots];
+  const other = index === 0 ? 1 : 0;
+  if (next[other] === value) next[other] = next[index];
+  next[index] = value;
+  return next;
+};
+
+/** Automatic steps for rankEntries, in the chosen order. "Manual" ends them: the judge decides from there. */
+export const tiebreakSteps = (slots, maneuverOrder) => {
+  const end = slots.indexOf('manual');
+  return (end < 0 ? slots : slots.slice(0, end))
+    .map((type) => (type === 'maneuvers' ? { type, order: maneuverOrder } : { type }));
+};

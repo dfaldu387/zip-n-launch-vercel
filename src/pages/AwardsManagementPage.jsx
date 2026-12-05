@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { parseDivisionId } from '@/lib/showBillUtils';
+import { parseDivisionId, classNumbersShown } from '@/lib/showBillUtils';
 import { Helmet } from 'react-helmet-async';
 import { motion } from 'framer-motion';
 import Navigation from '@/components/Navigation';
@@ -80,7 +80,7 @@ function getClassesFromShow(pd) {
                         classes.push({
                             id: item.id,
                             name: title || `Class #${item.number}`,
-                            classNumber: item.number,
+                            classNumber: classNumbersShown(pd) ? item.number : null,
                             discipline: arena.name,
                             source: 'showBill',
                         });
