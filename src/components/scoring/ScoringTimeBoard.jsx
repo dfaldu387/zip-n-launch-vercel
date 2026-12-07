@@ -297,7 +297,7 @@ const TimeRow = ({ entry, placing, finalSeconds, rules, locked: classLocked, onT
  * The fastest time places first. Rows stay in the order they were added, so they do not
  * jump around while typing; the placings are shown in their own box above.
  */
-const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
+const ScoringTimeBoard = ({ showId, sheetKey, rules, onCompleted }) => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [entries, setEntries] = useState([]);
@@ -490,6 +490,8 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules }) => {
     setCompleting(false);
     if (error) { toast({ title: 'Could not complete the class', description: error.message, variant: 'destructive' }); return; }
     toast({ title: 'Class completed', description: 'The placings are saved.' });
+    // Auto-post (if the show has it on) before leaving, so the list shows the new state.
+    await onCompleted?.();
     navigate(`/horse-show-manager/scoring-portal/${showId}`);
   };
 

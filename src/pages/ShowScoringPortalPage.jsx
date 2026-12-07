@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, ClipboardList, ChevronRight, CheckCircle2, Filter, FileText } from 'lucide-react';
+import { ArrowLeft, Loader2, ClipboardList, ChevronRight, CheckCircle2, Filter, FileText, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
@@ -10,6 +10,8 @@ import { ordinal } from '@/lib/scoreMath';
 import { supabase } from '@/lib/supabaseClient';
 import { SHEET_TYPES, DEFAULT_SHEET_TYPE } from '@/lib/scoringSheetTypes';
 import { isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
+import { classKeysOf, postState, setClassPosted, loadAutoPost, saveAutoPost } from '@/lib/scoringPosting';
+import { useToast } from '@/components/ui/use-toast';
 
 /**
  * Scoring Portal: one row per class + judge. Click a row to open that judge's
@@ -26,7 +28,12 @@ const ShowScoringPortalPage = () => {
   const { showId } = useParams();
   const navigate = useNavigate();
   const { isLoading, show, book, rows } = useShowScoringClasses(showId);
+  const { toast } = useToast();
   const [completed, setCompleted] = useState({});
+  // Posting to the public Results page. postingReady stays false until the posting SQL has been run.
+  const [postingReady, setPostingReady] = useState(false);
+  const [autoPost, setAutoPost] = useState(false);
+  const [busyKey, setBusyKey] = useState(null);
   const [openKey, setOpenKey] = useState(null);
   const [completedLoaded, setCompletedLoaded] = useState(false);
   const [typesLoaded, setTypesLoaded] = useState(false);
@@ -34,8 +41,14 @@ const ShowScoringPortalPage = () => {
     let cancelled = false;
     (async () => {
       const { data } = await supabase.from('scoring_class_results').select('sheet_key, results, completed_at').eq('show_id', showId);
+      // Read on its own, so the list still loads if the posting column is not there yet.
+      const posted = await supabase.from('scoring_class_results').select('sheet_key, posted_at').eq('show_id', showId);
+      const auto = await loadAutoPost(showId);
       if (cancelled) return;
-      setCompleted(Object.fromEntries((data || []).map((d) => [d.sheet_key, d])));
+      const postedBy = Object.fromEntries((posted.data || []).map((d) => [d.sheet_key, d.posted_at]));
+      setCompleted(Object.fromEntries((data || []).map((d) => [d.sheet_key, { ...d, posted_at: postedBy[d.sheet_key] || null }])));
+      setPostingReady(!posted.error && auto.ok);
+      setAutoPost(auto.on);
       setCompletedLoaded(true);
     })();
     return () => { cancelled = true; };
@@ -120,8 +133,30 @@ const ShowScoringPortalPage = () => {
     return m;
   }, [rows, completed]);
   const allDone = (r) => { const j = classJudges.get(classKey(r)) || []; return j.length > 0 && j.every((x) => x.done); };
+  const postOf = (r) => postState(classKeysOf(rows, r), completed);
+  const doPost = async (r, on) => {
+    const keys = classKeysOf(rows, r);
+    setBusyKey(r.key);
+    const { error } = await setClassPosted(showId, keys, on);
+    setBusyKey(null);
+    if (error) { toast({ title: on ? 'Could not post the results' : 'Could not unpost the results', description: error.message, variant: 'destructive' }); return; }
+    const stamp = on ? new Date().toISOString() : null;
+    setCompleted((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, keys.includes(k) ? { ...v, posted_at: stamp } : v])));
+    toast({ title: on ? 'Results posted' : 'Results unposted', description: `${r.disciplineName} · ${r.divisionName}` });
+  };
+  const toggleAutoPost = async (on) => {
+    setAutoPost(on);
+    const { error } = await saveAutoPost(showId, on);
+    if (error) { setAutoPost(!on); toast({ title: 'Could not save the Auto-post setting', description: error.message, variant: 'destructive' }); return; }
+    toast({
+      title: on ? 'Auto-post is on' : 'Auto-post is off',
+      description: on ? 'Classes post by themselves when every judge is done. Classes already finished need Post results.' : 'Click Post results on each class.',
+    });
+  };
   const filteredRows = rows.filter((r) => {
     if (filters.status === 'alldone' && !allDone(r)) return false;
+    if (filters.status === 'ready' && postOf(r).state !== 'ready') return false;
+    if (filters.status === 'posted' && postOf(r).state !== 'posted') return false;
     if (!FILTER_FIELDS.every((f) => !filters[f.k] || f.get(r) === filters[f.k])) return false;
     if (filters.status === 'completed' && !completed[r.key]) return false;
     if (filters.status === 'open' && completed[r.key]) return false;
@@ -159,6 +194,14 @@ const ShowScoringPortalPage = () => {
             {show?.project_name} · {rows.length} score sheet{rows.length === 1 ? '' : 's'} (one per class and judge). Click a row to open it.
           </p>
 
+          {postingReady && rows.length > 0 && (
+            <label className="mb-4 flex w-fit cursor-pointer items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+              <input type="checkbox" className="h-4 w-4" checked={autoPost} onChange={(e) => toggleAutoPost(e.target.checked)} />
+              <span className="font-medium">Auto-post results when all judges are done</span>
+              <span className="text-xs text-muted-foreground">{autoPost ? 'On' : 'Off: click Post results on each class'}</span>
+            </label>
+          )}
+
           {isLoading ? (
             <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
           ) : !book && rows.length === 0 ? (
@@ -193,6 +236,8 @@ const ShowScoringPortalPage = () => {
                   <option value="completed">Completed</option>
                   <option value="open">Not completed</option>
                   <option value="alldone">All judges done</option>
+                  {postingReady && <option value="ready">Ready to post</option>}
+                  {postingReady && <option value="posted">Posted</option>}
                 </select>
               </label>
               {anyFilter && (
@@ -216,13 +261,14 @@ const ShowScoringPortalPage = () => {
                     <th className="px-3 py-2">Date</th>
                     <th className="px-3 py-2">Status</th>
                     <th className="px-3 py-2">Judges done</th>
+                    {postingReady && <th className="px-3 py-2" title="Shown on the public Results page once posted">Public results</th>}
                     <th className="px-3 py-2">Score sheet</th>
                     <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody>
                   {filteredRows.length === 0 && (
-                    <tr><td colSpan={12} className="px-3 py-8 text-center text-muted-foreground">No score sheets match these filters.</td></tr>
+                    <tr><td colSpan={postingReady ? 13 : 12} className="px-3 py-8 text-center text-muted-foreground">No score sheets match these filters.</td></tr>
                   )}
                   {filteredRows.map((r, i) => {
                     const done = completed[r.key];
@@ -270,6 +316,25 @@ const ShowScoringPortalPage = () => {
                               );
                             })()}
                           </td>
+                          {postingReady && (
+                            <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                              {(() => {
+                                const ps = postOf(r);
+                                if (ps.state === 'posted') {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-900/60 dark:text-sky-100"><Globe className="h-3.5 w-3.5" /> Posted</span>
+                                      <button type="button" disabled={busyKey === r.key} className="text-xs text-muted-foreground underline hover:text-foreground" onClick={() => doPost(r, false)}>Unpost</button>
+                                    </span>
+                                  );
+                                }
+                                if (ps.state === 'ready') {
+                                  return <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busyKey === r.key} onClick={() => doPost(r, true)}>Post results</Button>;
+                                }
+                                return <span className="text-xs text-muted-foreground">Waiting for judges</span>;
+                              })()}
+                            </td>
+                          )}
                           <td className="px-3 py-3">
                             {done ? (
                               <button
@@ -286,7 +351,7 @@ const ShowScoringPortalPage = () => {
                         </tr>
                         {done && openKey === r.key && (
                           <tr className="border-t bg-emerald-50/60 dark:bg-emerald-950/20">
-                            <td colSpan={12} className="px-3 py-3">
+                            <td colSpan={postingReady ? 13 : 12} className="px-3 py-3">
                               <p className="mb-2 text-xs font-medium text-muted-foreground">
                                 Placings for {r.judgeName || 'this judge'} · {r.divisionName}
                               </p>

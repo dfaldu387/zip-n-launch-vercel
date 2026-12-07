@@ -33,3 +33,24 @@ export const buildClassSheetRows = (results, entries, startingScore, maneuverCou
     };
   });
 };
+
+/**
+ * Class summary for one judge: entries, how many were scored, high / low / average total, average penalty.
+ * Only normal scored horses count toward the numbers. Timed classes have no score average (totals are seconds).
+ */
+export const summarizeClass = (lines) => {
+  const list = lines || [];
+  const scored = list.filter((l) => l.status === 'ok' && l.total !== null && l.total !== undefined && !Number.isNaN(Number(l.total)));
+  const totals = scored.map((l) => Number(l.total));
+  const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
+  return {
+    entries: list.length,
+    scored: scored.length,
+    dq: list.filter((l) => l.status === 'dq').length,
+    noTime: list.filter((l) => l.status === 'no_time').length,
+    high: totals.length ? Math.max(...totals) : null,
+    low: totals.length ? Math.min(...totals) : null,
+    average: avg(totals),
+    avgPenalty: avg(scored.map((l) => Number(l.penaltyTotal || 0))),
+  };
+};

@@ -18,6 +18,7 @@ import ScoringTypeComingSoon from '@/components/scoring/ScoringTypeComingSoon';
 import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
 import { LIVE_SAMPLE_MANEUVERS } from '@/lib/scoringLive';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
+import { autoPostIfReady } from '@/lib/scoringPosting';
 import { maneuversForRow, isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { formatSheetDate, formatScore, SAMPLE_MANEUVERS, DEFAULT_RULES } from '@/lib/scoringSheetInfo';
 
@@ -45,6 +46,8 @@ const ScoringSheetPage = () => {
     r.associationId === sheet.associationId && r.disciplineName === sheet.disciplineName
     && r.divisionName === sheet.divisionName && (r.goNumber || 0) === (sheet.goNumber || 0)
   )).map((r) => r.key) : []), [rows, sheet]);
+  // After a judge completes the class: post it if the show has Auto-post on and every judge is done.
+  const afterComplete = () => (sheet ? autoPostIfReady(showId, sheet.key, rows) : null);
   const [custom, setCustom] = useState({ ready: false, config: null, locked: false, error: null });
   const classKeysText = classSheetKeys.join('^');
   useEffect(() => {
@@ -191,7 +194,7 @@ const ScoringSheetPage = () => {
                     <p className="mb-2 text-xs"><span className="mr-2 rounded bg-violet-100 px-2 py-0.5 font-semibold text-violet-900">Custom</span>This class uses a custom pattern, so the maneuvers are numbered.</p>
                     <ScoringCustomManeuvers showId={showId} sheetKeys={classSheetKeys} config={custom.config} locked={custom.locked} onChanged={onCustomChanged} />
                     <ScoringDuplicateDialog showId={showId} sheet={sheet} rows={rows} bookData={book?.project_data} />
-                    <ScoringHorseList showId={showId} sheetKey={sheet.key} rules={effective} maneuvers={sheetManeuvers} ownNumbers />
+                    <ScoringHorseList showId={showId} sheetKey={sheet.key} onCompleted={afterComplete} rules={effective} maneuvers={sheetManeuvers} ownNumbers />
                   </>
                 )
               ) : sheetType === 'general' ? (
@@ -205,15 +208,15 @@ const ScoringSheetPage = () => {
                       No pattern steps found for this class. Showing a sample list.
                     </p>
                   )}
-                  <ScoringHorseList showId={showId} sheetKey={sheet.key} rules={effective} maneuvers={sheetManeuvers} />
+                  <ScoringHorseList showId={showId} sheetKey={sheet.key} onCompleted={afterComplete} rules={effective} maneuvers={sheetManeuvers} />
                 </>
               ) : sheetType === 'notes' ? (
                 <>
                   {classManeuverPanel}
-                  <ScoringNotesBoard showId={showId} sheetKey={sheet.key} maneuvers={typedManeuvers} />
+                  <ScoringNotesBoard showId={showId} sheetKey={sheet.key} onCompleted={afterComplete} maneuvers={typedManeuvers} />
                 </>
               ) : sheetType === 'time' ? (
-                <ScoringTimeBoard showId={showId} sheetKey={sheet.key} rules={effective} />
+                <ScoringTimeBoard showId={showId} sheetKey={sheet.key} onCompleted={afterComplete} rules={effective} />
               ) : sheetType === 'scores' ? (
                 <>
                   {classManeuverPanel}
@@ -222,7 +225,7 @@ const ScoringSheetPage = () => {
                       No maneuvers are set for this class, so a sample list is shown. An admin can add them in Scoring Manager.
                     </p>
                   )}
-                  <ScoringLiveBoard showId={showId} sheetKey={sheet.key} rules={effective}
+                  <ScoringLiveBoard showId={showId} sheetKey={sheet.key} onCompleted={afterComplete} rules={effective}
                     maneuvers={finalOn ? [...liveManeuvers, effective.final_maneuver.label] : liveManeuvers}
                     finalScores={finalOn ? effective.final_maneuver.scores || [] : null} />
                 </>

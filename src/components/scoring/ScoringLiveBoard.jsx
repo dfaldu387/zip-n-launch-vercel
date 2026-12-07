@@ -26,7 +26,7 @@ const PER_ROW = 4;
  *   3. Exhibitor tiles in groups of 6, ranked best first.
  * Entering scores comes in the next steps (Quick Score Bar, exhibitor panel).
  */
-const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = null }) => {
+const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = null, onCompleted }) => {
   const { toast } = useToast();
   const [entries, setEntries] = useState([]);
   const entriesRef = useRef([]);
@@ -156,6 +156,8 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
     setCompleting(false);
     if (error) { toast({ title: 'Could not complete the class', description: error.message, variant: 'destructive' }); return; }
     toast({ title: 'Class completed', description: 'The placings are saved.' });
+    // Auto-post (if the show has it on) before leaving, so the list shows the new state.
+    await onCompleted?.();
     navigate(`/horse-show-manager/scoring-portal/${showId}`);
   };
   const reopenClass = async () => {

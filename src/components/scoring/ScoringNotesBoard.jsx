@@ -46,7 +46,7 @@ const Zone = ({ id, className, children }) => {
  * "Live Scoring with Notes": no scores. The judge adds exhibitors, drags the boxes into
  * placing order, and can type notes on any exhibitor. The order is saved on every drop.
  */
-const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
+const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [], onCompleted }) => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [entries, setEntries] = useState([]);
@@ -186,6 +186,8 @@ const ScoringNotesBoard = ({ showId, sheetKey, maneuvers = [] }) => {
     setCompleting(false);
     if (error) { toast({ title: 'Could not complete the class', description: error.message, variant: 'destructive' }); return; }
     toast({ title: 'Class completed', description: 'The placings are saved.' });
+    // Auto-post (if the show has it on) before leaving, so the list shows the new state.
+    await onCompleted?.();
     navigate(`/horse-show-manager/scoring-portal/${showId}`);
   };
 

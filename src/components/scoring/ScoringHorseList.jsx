@@ -17,7 +17,7 @@ import ScoringHorseCard from '@/components/scoring/ScoringHorseCard';
  * The horses on one score sheet: add a horse by back number (step 3b), then score it
  * (step 3c). Scores and penalties are saved the moment they change.
  */
-const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers }) => {
+const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers, onCompleted }) => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [completedAt, setCompletedAt] = useState(null);
@@ -160,6 +160,8 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers }) =>
     setCompleting(false);
     if (error) { toast({ title: 'Could not complete the class', description: error.message, variant: 'destructive' }); return; }
     toast({ title: 'Class completed', description: 'The placings are saved.' });
+    // Auto-post (if the show has it on) before leaving, so the list shows the new state.
+    await onCompleted?.();
     navigate(`/horse-show-manager/scoring-portal/${showId}`);
   };
 
