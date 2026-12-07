@@ -9,7 +9,7 @@
 // "op:" pattern) returns null, and the sheet keeps its sample list with a note.
 import { extractDivisionName } from '@/lib/scoringClasses';
 import { getPatternSelectionForAssoc } from '@/lib/patternSelectionHelpers';
-import { patternSelectionStatus } from '@/lib/patternEntryStatus';
+import { patternSelectionStatus, selectionPatternRef, toLibraryPatternId } from '@/lib/patternEntryStatus';
 
 const norm = (v) => String(v || '').trim().toLowerCase();
 
@@ -69,6 +69,38 @@ export const findPatternIdForRow = (bookData, row) => {
 export const isCustomPatternRow = (bookData, row) => (
   ['uploaded', 'custom_awaiting'].includes(patternSelectionStatus(findSelectionForRow(bookData, row)))
 );
+
+/**
+ * What the judge can look at for this class's pattern:
+ * { kind: 'image' | 'pdf' | 'none', url, note }. Uploaded file first, then the library
+ * image (tbl_pattern_media, then tbl_patterns), then an "op:" original pattern's preview.
+ */
+export const patternPreviewForRow = async (supabase, bookData, row) => {
+  const selection = findSelectionForRow(bookData, row);
+  const fileUrl = selection?.uploadedFileUrl;
+  if (fileUrl) {
+    return { kind: /\.pdf(\?|#|$)/i.test(fileUrl) ? 'pdf' : 'image', url: fileUrl };
+  }
+  const ref = selectionPatternRef(selection);
+  if (String(ref ?? '').startsWith('op:')) {
+    const { data } = await supabase.from('patterns').select('preview_image_url').eq('id', String(ref).slice(3)).maybeSingle();
+    if (data?.preview_image_url) return { kind: 'image', url: data.preview_image_url };
+    return { kind: 'none', note: 'This pattern has no preview image.' };
+  }
+  const id = toLibraryPatternId(ref);
+  if (id !== null) {
+    const { data: media } = await supabase.from('tbl_pattern_media').select('image_url').eq('pattern_id', id).limit(5);
+    const hit = (media || []).find((m) => m.image_url);
+    if (hit) return { kind: 'image', url: hit.image_url };
+    const { data: pat } = await supabase.from('tbl_patterns').select('image_url, url').eq('id', id).maybeSingle();
+    const url = pat?.image_url || pat?.url;
+    if (url) return { kind: 'image', url };
+    return { kind: 'none', note: 'This pattern has no preview image.' };
+  }
+  if (selection?.type === 'customRequest') return { kind: 'none', note: 'Custom pattern: the file has not been uploaded yet.' };
+  if (selection?.type === 'judgeAssigned') return { kind: 'none', note: 'The judge has not chosen the pattern yet.' };
+  return { kind: 'none', note: 'No pattern is linked to this class.' };
+};
 
 /**
  * The step wording of a pattern, in order, or null when there is none to show.

@@ -11,6 +11,8 @@ import ScoringTimeBoard from '@/components/scoring/ScoringTimeBoard';
 import ScoringLiveBoard from '@/components/scoring/ScoringLiveBoard';
 import ScoringClassManeuvers from '@/components/scoring/ScoringClassManeuvers';
 import ScoringCustomManeuvers from '@/components/scoring/ScoringCustomManeuvers';
+import ScoringPatternPreview from '@/components/scoring/ScoringPatternPreview';
+import ScoringDuplicateDialog from '@/components/scoring/ScoringDuplicateDialog';
 import { customColumns, hasScoring } from '@/lib/customManeuvers';
 import ScoringTypeComingSoon from '@/components/scoring/ScoringTypeComingSoon';
 import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
@@ -170,6 +172,7 @@ const ScoringSheetPage = () => {
                   <span><b>Type:</b> {SHEET_TYPES[sheetType].label}</span>
                   {sheetType === 'general' && <span><b>Starting score:</b> {formatScore(effective.starting_score)}</span>}
                 </div>
+                <ScoringPatternPreview sheet={sheet} bookData={book?.project_data} />
                 {usingDefaults && sheetType === 'general' && (
                   <p className="mt-3 rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">
                     No scoring rules are set for this discipline yet, so the default starting score of 70 is shown.
@@ -187,6 +190,7 @@ const ScoringSheetPage = () => {
                   <>
                     <p className="mb-2 text-xs"><span className="mr-2 rounded bg-violet-100 px-2 py-0.5 font-semibold text-violet-900">Custom</span>This class uses a custom pattern, so the maneuvers are numbered.</p>
                     <ScoringCustomManeuvers showId={showId} sheetKeys={classSheetKeys} config={custom.config} locked={custom.locked} onChanged={onCustomChanged} />
+                    <ScoringDuplicateDialog showId={showId} sheet={sheet} rows={rows} bookData={book?.project_data} />
                     <ScoringHorseList showId={showId} sheetKey={sheet.key} rules={effective} maneuvers={sheetManeuvers} ownNumbers />
                   </>
                 )
