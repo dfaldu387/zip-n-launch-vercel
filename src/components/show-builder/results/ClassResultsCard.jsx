@@ -4,11 +4,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ChevronDown, ChevronRight, Plus, Trash2, Check, Lock, Upload, FileText, Download, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Trash2, Lock, Upload, FileText, Loader2, Globe } from 'lucide-react';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { useToast } from '@/components/ui/use-toast';
+import { hasEntryData } from '@/lib/resultsUtils';
 import { uploadResultsScoreSheet, resultsScoreSheetLink, deleteResultsScoreSheet } from '@/lib/resultsScoreSheetFiles';
 import { cn } from '@/lib/utils';
+import JudgeLinesPanel from '@/components/results/JudgeLinesPanel';
+import { lineSource } from '@/lib/resultsJudges';
 import { v4 as uuidv4 } from 'uuid';
 
 const SCORING_TYPES = [
@@ -23,26 +26,25 @@ const STATUS_CONFIG = {
   final: { label: 'Final', color: 'bg-emerald-100 text-emerald-700' },
 };
 
-// Judges who finished this class in the Scoring Portal, and the score sheet files for each judge.
-const ScoreSheetsPanel = ({ result, classId, onChange, showId, scoringJudges, onUseJudge, isFinal }) => {
+// Score sheet files for a class that has no judge assigned (so it has no judge lines).
+const ScoreSheetsPanel = ({ result, classId, onChange, showId, isFinal }) => {
   const { user } = useAuth();
   const { toast } = useToast();
-  const [busyKey, setBusyKey] = useState(null);
-  const inputs = useRef({});
+  const [busy, setBusy] = useState(false);
+  const input = useRef(null);
   const sheets = result.scoreSheets || [];
-  const slots = scoringJudges.length > 0 ? scoringJudges : [{ key: null, title: 'Score sheet', results: [] }];
 
-  const upload = async (slot, file) => {
+  const upload = async (file) => {
     if (!file) return;
-    setBusyKey(slot.key || 'general');
+    setBusy(true);
     try {
-      const rec = await uploadResultsScoreSheet(file, { userId: user?.id, showId, judgeKey: slot.key, judgeTitle: slot.title });
+      const rec = await uploadResultsScoreSheet(file, { userId: user?.id, showId, judgeKey: null, judgeTitle: 'Score sheet' });
       onChange(classId, { ...result, scoreSheets: [...sheets, rec], updatedAt: new Date().toISOString() });
       toast({ title: 'Score sheet uploaded', description: 'Press Save Results to keep it with this class.' });
     } catch (e) {
       toast({ title: 'Could not upload', description: e.message, variant: 'destructive' });
     } finally {
-      setBusyKey(null);
+      setBusy(false);
     }
   };
   const open = async (f) => {
@@ -56,66 +58,49 @@ const ScoreSheetsPanel = ({ result, classId, onChange, showId, scoringJudges, on
 
   return (
     <div className="rounded-md border p-3 space-y-2">
-      <p className="text-xs font-semibold">{scoringJudges.length > 0 ? 'Judges and score sheets' : 'Score sheets'}</p>
-      {scoringJudges.length === 0 && <p className="text-xs text-muted-foreground">No judge has completed this class in the Scoring Portal. Type the results below, or upload the score sheet.</p>}
-      {slots.map((slot) => {
-        const slotId = slot.key || 'general';
-        const mine = sheets.filter((f) => (f.judgeKey || null) === (slot.key || null));
-        const isSource = result.sourceJudge?.key && result.sourceJudge.key === slot.key;
-        return (
-          <div key={slotId} className="rounded border bg-muted/20 p-2 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium">{slot.title}</span>
-              {isSource && <Badge variant="secondary" className="text-[10px]">placings used</Badge>}
-              <div className="flex-1" />
-              {slot.key && (
-                <Button variant="outline" size="sm" className="h-7 text-xs" disabled={isFinal} onClick={() => onUseJudge(slot)}>
-                  <Download className="h-3 w-3 mr-1" /> Use these placings
-                </Button>
-              )}
-              <input
-                type="file"
-                accept="image/*,application/pdf"
-                className="hidden"
-                ref={(el) => { inputs.current[slotId] = el; }}
-                onChange={(e) => { upload(slot, e.target.files?.[0]); e.target.value = ''; }}
-              />
-              <Button variant="outline" size="sm" className="h-7 text-xs" disabled={isFinal || busyKey === slotId}
-                onClick={() => inputs.current[slotId]?.click()}>
-                {busyKey === slotId ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Upload className="h-3 w-3 mr-1" />}
-                Upload score sheet
-              </Button>
-            </div>
-            {mine.map((f) => (
-              <div key={f.id} className="flex items-center gap-2 text-xs">
-                <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                <button type="button" className="truncate text-primary hover:underline" onClick={() => open(f)}>{f.fileName}</button>
-                {!isFinal && (
-                  <Button variant="ghost" size="icon" className="h-5 w-5 ml-auto" onClick={() => remove(f)} aria-label="Remove file">
-                    <Trash2 className="h-3 w-3 text-muted-foreground" />
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        );
-      })}
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs font-semibold">Score sheets</p>
+        <span className="text-xs text-muted-foreground">No judge is assigned to this class.</span>
+        <div className="flex-1" />
+        <input type="file" accept="image/*,application/pdf" className="hidden" ref={input}
+          onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
+        <Button type="button" variant="outline" size="sm" className="h-7 text-xs" disabled={isFinal || busy} onClick={() => input.current?.click()}>
+          {busy ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Upload className="h-3 w-3 mr-1" />}
+          Upload score sheet
+        </Button>
+      </div>
+      {sheets.map((f) => (
+        <div key={f.id} className="flex items-center gap-2 text-xs">
+          <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+          <button type="button" className="truncate text-primary hover:underline" onClick={() => open(f)}>{f.fileName}</button>
+          {!isFinal && (
+            <Button variant="ghost" size="icon" className="h-5 w-5 ml-auto" onClick={() => remove(f)} aria-label="Remove file">
+              <Trash2 className="h-3 w-3 text-muted-foreground" />
+            </Button>
+          )}
+        </div>
+      ))}
     </div>
   );
 };
 
-export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabel, showId, scoringJudges = [], onUseJudge }) => {
+export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabel, showId, lines = [], saved = {}, liveKeys, photos, rows, book, show, onSaved, onFinal, onReopen, busy }) => {
   const [isOpen, setIsOpen] = useState(false);
   const statusConfig = STATUS_CONFIG[result.status] || STATUS_CONFIG.pending;
 
-  const hasData = result.entries?.some(e => e.riderName?.trim() || e.horseName?.trim() || e.backNumber?.trim());
+  const typedHere = result.entries?.some(hasEntryData);
+  const hasJudges = lines.length > 0;
+  const received = lines.filter((l) => ['tablet', 'typed'].includes(lineSource(saved[l.key], liveKeys.has(l.key)))).length;
+  const isPublic = lines.some((l) => saved[l.key]?.posted_at);
+  // A class can be approved once there is something to show: placings or a score sheet.
+  const hasData = typedHere || received > 0 || (result.scoreSheets?.length || 0) > 0 || lines.some((l) => photos[l.key]);
   const isFinal = result.status === 'final';
 
   const updateEntry = (entryIdx, field, value) => {
     if (isFinal) return;
     const newEntries = [...result.entries];
     newEntries[entryIdx] = { ...newEntries[entryIdx], [field]: value };
-    const newStatus = result.status === 'pending' && newEntries.some(e => e.riderName?.trim()) ? 'in-progress' : result.status;
+    const newStatus = result.status === 'pending' && newEntries.some(hasEntryData) ? 'in-progress' : result.status;
     onChange(classId, { ...result, entries: newEntries, status: newStatus, updatedAt: new Date().toISOString() });
   };
 
@@ -137,15 +122,7 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
     onChange(classId, { ...result, scoringType: type, updatedAt: new Date().toISOString() });
   };
 
-  const markFinal = () => {
-    onChange(classId, { ...result, status: 'final', updatedAt: new Date().toISOString() });
-  };
-
-  const reopen = () => {
-    onChange(classId, { ...result, status: 'in-progress', updatedAt: new Date().toISOString() });
-  };
-
-  const entryCount = result.entries?.filter(e => e.riderName?.trim() || e.backNumber?.trim()).length || 0;
+  const entryCount = result.entries?.filter(hasEntryData).length || 0;
 
   return (
     <Card className={cn('transition-all', isFinal && 'border-emerald-200 bg-emerald-50/30 dark:border-emerald-900 dark:bg-emerald-950/20')}>
@@ -157,7 +134,9 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
         {isOpen ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
         {result.classNumber != null && <span className="font-mono text-sm font-bold text-muted-foreground w-10">#{result.classNumber}</span>}
         <span className="font-medium text-sm flex-1 truncate">{result.className}</span>
-        {entryCount > 0 && <Badge variant="secondary" className="text-xs">{entryCount} entries</Badge>}
+        {hasJudges && received > 0 && <Badge variant="secondary" className="text-xs">{received} of {lines.length} judges</Badge>}
+        {!hasJudges && entryCount > 0 && <Badge variant="secondary" className="text-xs">{entryCount} entries</Badge>}
+        {isPublic && <Badge className="text-[10px] bg-sky-100 text-sky-800"><Globe className="h-3 w-3 mr-1" />Public</Badge>}
         <Badge className={cn('text-[10px]', statusConfig.color)}>{statusConfig.label}</Badge>
       </button>
 
@@ -171,30 +150,37 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
 
           {/* Controls */}
           <div className="flex items-center gap-2">
-            <Select value={result.scoringType || 'placed'} onValueChange={setScoringType} disabled={isFinal}>
+            {(!hasJudges || typedHere) && <Select value={result.scoringType || 'placed'} onValueChange={setScoringType} disabled={isFinal}>
               <SelectTrigger className="h-7 text-xs w-28">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {SCORING_TYPES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
               </SelectContent>
-            </Select>
+            </Select>}
             <div className="flex-1" />
             {isFinal ? (
-              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={reopen}>
+              <Button variant="outline" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => onReopen(classId)}>
                 Reopen
               </Button>
             ) : (
-              <Button variant="default" size="sm" className="h-7 text-xs" onClick={markFinal} disabled={!hasData}>
+              <Button variant="default" size="sm" className="h-7 text-xs" onClick={() => onFinal(classId)} disabled={!hasData || busy}>
                 <Lock className="h-3 w-3 mr-1" /> Mark Final
               </Button>
             )}
           </div>
 
-          <ScoreSheetsPanel result={result} classId={classId} onChange={onChange} showId={showId}
-            scoringJudges={scoringJudges} onUseJudge={onUseJudge} isFinal={isFinal} />
+          {hasJudges ? (
+            <JudgeLinesPanel showId={showId} lines={lines} saved={saved} liveKeys={liveKeys} photos={photos}
+              files={result.scoreSheets || []} isFinal={isFinal} rows={rows} book={book} show={show} onSaved={onSaved}
+              onFiles={(scoreSheets) => onChange(classId, { ...result, scoreSheets, updatedAt: new Date().toISOString() })} />
+          ) : (
+            <ScoreSheetsPanel result={result} classId={classId} onChange={onChange} showId={showId} isFinal={isFinal} />
+          )}
 
-          {/* Entries table */}
+          {/* Entries table: classes without judges, and placings typed before judge lines existed. */}
+          {(!hasJudges || typedHere) && <>
+          {hasJudges && <p className="text-xs font-semibold">Placings typed for the whole class</p>}
           <div className="rounded-md border overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-muted/50">
@@ -281,6 +267,7 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
               <Plus className="h-3 w-3 mr-1" /> Add Entry
             </Button>
           )}
+          </>}
         </CardContent>
       )}
     </Card>

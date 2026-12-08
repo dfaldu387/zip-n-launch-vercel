@@ -127,6 +127,15 @@ export function initializeResults(formData, settings = {}) {
 }
 
 /**
+ * True when a placing row holds anything worth keeping or showing. Rider name,
+ * horse name and back number are each optional, so no single one can decide it.
+ */
+export function hasEntryData(entry) {
+  return ['riderName', 'horseName', 'backNumber', 'score', 'time']
+    .some((field) => String(entry?.[field] ?? '').trim() !== '');
+}
+
+/**
  * Compute stats from classResults.
  */
 export function getResultsStats(classResults, scheduledClasses = null) {
@@ -136,9 +145,7 @@ export function getResultsStats(classResults, scheduledClasses = null) {
     ? scheduledClasses.map((sc) => (classResults || {})[sc.itemId]).filter(Boolean)
     : Object.values(classResults || {});
   const total = Array.isArray(scheduledClasses) ? scheduledClasses.length : entries.length;
-  const withData = entries.filter(e =>
-    e.entries?.some(r => r.riderName?.trim() || r.horseName?.trim() || r.backNumber?.trim())
-  ).length;
+  const withData = entries.filter(e => e.entries?.some(hasEntryData)).length;
   const finalized = entries.filter(e => e.status === 'final').length;
 
   return { total, withData, finalized, percentComplete: total > 0 ? Math.round((finalized / total) * 100) : 0 };

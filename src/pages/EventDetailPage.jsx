@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import PublicPlacingsTable from '@/components/results/PublicPlacingsTable';
+import { hasEntryData } from '@/lib/resultsUtils';
 import { classNumbersShown } from '@/lib/showBillUtils';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -1338,7 +1340,7 @@ const EventDetailPage = () => {
             
             {/* Results - Show finalized results from the Results module */}
             {event.isFromProjects && projectData?.results?.classResults && (() => {
-              const finalResults = Object.values(projectData.results.classResults).filter(r => r.status === 'final');
+              const finalResults = Object.values(projectData.results.classResults).filter(r => r.status === 'final' && r.entries?.some(hasEntryData));
               if (finalResults.length === 0) return null;
               return (
                 <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.8, delay: 0.3 }}>
@@ -1358,28 +1360,7 @@ const EventDetailPage = () => {
                             {result.scoringType === 'timed' && <Badge variant="outline" className="text-[10px]">Timed</Badge>}
                             {result.scoringType === 'scored' && <Badge variant="outline" className="text-[10px]">Scored</Badge>}
                           </div>
-                          <table className="w-full text-sm">
-                            <thead>
-                              <tr className="text-xs text-muted-foreground border-b">
-                                <th className="px-4 py-1 text-left w-14">Place</th>
-                                <th className="px-4 py-1 text-left">Rider</th>
-                                <th className="px-4 py-1 text-left">Horse</th>
-                                {result.scoringType === 'scored' && <th className="px-4 py-1 text-left w-20">Score</th>}
-                                {result.scoringType === 'timed' && <th className="px-4 py-1 text-left w-20">Time</th>}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {(result.entries || []).filter(e => e.riderName?.trim()).map((entry, eIdx) => (
-                                <tr key={eIdx} className="border-b last:border-0">
-                                  <td className="px-4 py-1.5 font-bold text-muted-foreground">{entry.placing}</td>
-                                  <td className="px-4 py-1.5">{entry.riderName}</td>
-                                  <td className="px-4 py-1.5 text-muted-foreground">{entry.horseName || '—'}</td>
-                                  {result.scoringType === 'scored' && <td className="px-4 py-1.5 font-mono">{entry.score ?? '—'}</td>}
-                                  {result.scoringType === 'timed' && <td className="px-4 py-1.5 font-mono">{entry.time ?? '—'}</td>}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                          <PublicPlacingsTable result={result} />
                         </div>
                       ))}
                     </CardContent>

@@ -21,7 +21,7 @@ const Toggle = ({ options, value, onChange }) => options.map(([v, label]) => (
   </button>
 ));
 
-const ClassBody = ({ judges, sheets, judgeFilter, backSearch, photos, onOpenPhoto }) => {
+export const ClassBody = ({ judges, sheets, judgeFilter, backSearch = '', photos = [], onOpenPhoto, hideNotes = true }) => {
   // A class without scores has nothing but back numbers to show.
   const hasSheets = sheets.some((s) => s.showTotals || s.maneuvers.length > 0);
   const [view, setView] = useState('placings');
@@ -55,10 +55,10 @@ const ClassBody = ({ judges, sheets, judgeFilter, backSearch, photos, onOpenPhot
       {view === 'sheets' && shown.map(({ j, i, s }) => (
         <div key={j.key} className="mt-4">
           <h3 className="text-base font-semibold">{judgeTitle(i, j.judgeName)}</h3>
-          <ScoreTable sheet={s} sortBy={sortBy} withDescriptions={i === shown[shown.length - 1].i} hideNotes />
+          <ScoreTable sheet={s} sortBy={sortBy} withDescriptions={i === shown[shown.length - 1].i} hideNotes={hideNotes} />
         </div>
       ))}
-      {view === 'backs' && <BackCompare judges={judges} sheets={sheets} value={back} onChange={setBack} hideNotes />}
+      {view === 'backs' && <BackCompare judges={judges} sheets={sheets} value={back} onChange={setBack} hideNotes={hideNotes} />}
       {sheets.some((s) => s.showTotals) && <ClassSummary judges={judges} sheets={sheets} />}
     </div>
   );
@@ -70,6 +70,8 @@ const PublicClassResults = ({ publicSheets, photos = [], onOpenPhoto }) => {
   const [discipline, setDiscipline] = useState('');
   const [division, setDivision] = useState('');
   const [judge, setJudge] = useState('');
+  const [day, setDay] = useState('');
+  const [arena, setArena] = useState('');
   const [open, setOpen] = useState(null);
 
   const needle = search.trim().toLowerCase();
@@ -77,6 +79,8 @@ const PublicClassResults = ({ publicSheets, photos = [], onOpenPhoto }) => {
     if (discipline && c.info.discipline !== discipline) return false;
     if (division && c.info.division !== division) return false;
     if (judge && !c.judges.some((j) => j.judgeName === judge)) return false;
+    if (day && c.info.dayLabel !== day) return false;
+    if (arena && c.info.arenaName !== arena) return false;
     if (!needle) return true;
     return `${c.info.classNumber ?? ''} ${c.info.association} ${c.info.discipline} ${c.info.division}`.toLowerCase().includes(needle)
       || backNumbersOf(c.sheets).some((b) => b.toLowerCase() === needle);
@@ -106,6 +110,8 @@ const PublicClassResults = ({ publicSheets, photos = [], onOpenPhoto }) => {
               className="w-full rounded-md border bg-background py-2 pl-9 pr-3 text-sm outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
+          {select(day, setDay, 'All days', [...new Set(classes.map((c) => c.info.dayLabel).filter(Boolean))])}
+          {select(arena, setArena, 'All arenas', uniq(classes.map((c) => c.info.arenaName)))}
           {select(discipline, setDiscipline, 'All disciplines', uniq(classes.map((c) => c.info.discipline)))}
           {select(division, setDivision, 'All divisions', uniq(classes.map((c) => c.info.division)))}
           {select(judge, setJudge, 'All judges', uniq(classes.flatMap((c) => c.judges.map((j) => j.judgeName))))}

@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { loadClassData, sheetForJudge } from '@/lib/classSheetData';
 import { publicSheetOf } from '@/lib/classSheetRows';
 import { classNumbersShown } from '@/lib/showBillUtils';
+import { getScheduledClasses } from '@/lib/resultsUtils';
 
 export const sameClass = (a, b) => a.associationId === b.associationId && a.disciplineName === b.disciplineName
   && a.divisionName === b.divisionName && (a.goNumber || 0) === (b.goNumber || 0);
@@ -24,9 +25,10 @@ export const postState = (keys, byKey) => {
 /**
  * Post (on = true) or unpost a class. Posting also saves each judge's public copy of the
  * sheet, which is the only thing the public Results page reads. Returns { error }.
- * ctx = { rows, row, book, show }
+ * ctx = { rows, row, book, show, only }. only = the judge keys to publish (Results Entry approves
+ * a class even when a judge sent no placings); without it every judge of the class is published.
  */
-export const setClassPosted = async (showId, { rows, row, book, show }, on) => {
+export const setClassPosted = async (showId, { rows, row, book, show, only }, on) => {
   const judges = rows.filter((r) => sameClass(r, row));
   const keys = judges.map((r) => r.key);
   const table = () => supabase.from('scoring_class_results');
@@ -35,7 +37,11 @@ export const setClassPosted = async (showId, { rows, row, book, show }, on) => {
     const data = await loadClassData(showId, judges, book);
     const postedAt = new Date().toISOString();
     const numbered = classNumbersShown(show?.project_data);
-    for (const [index, judge] of judges.entries()) {
+    const scheduled = getScheduledClasses(show?.project_data);
+    const published = only ? judges.filter((j) => only.includes(j.key)) : judges;
+    for (const judge of published) {
+      const index = judges.indexOf(judge);
+      const slot = scheduled.find((sc) => sc.itemId === judge.scheduleItemId);
       const publicSheet = publicSheetOf(sheetForJudge(data, book, judge), {
         classKey: [judge.associationId, judge.disciplineName, judge.divisionName, judge.goNumber || 0].join('|'),
         classNumber: numbered ? judge.classNumber ?? null : null,
@@ -44,9 +50,11 @@ export const setClassPosted = async (showId, { rows, row, book, show }, on) => {
         division: judge.divisionName || '',
         go: judge.goNumber || null,
         date: judge.date || null,
+        dayLabel: slot?.dayLabel || '',
+        arenaName: slot?.arenaName || '',
         judgeName: judge.judgeName || '',
         judgeIndex: index,
-        judgeCount: judges.length,
+        judgeCount: published.length,
       });
       const { error } = await table().update({ posted_at: postedAt, public_sheet: publicSheet })
         .eq('show_id', String(showId)).eq('sheet_key', judge.key);
@@ -55,6 +63,31 @@ export const setClassPosted = async (showId, { rows, row, book, show }, on) => {
     return { error: null };
   } catch (error) {
     return { error };
+  }
+};
+
+/** The public copy with its day and arena added, or null when there is nothing to add. */
+export const withDayArena = (publicSheet, slot) => (publicSheet && slot && publicSheet.arenaName === undefined
+  ? { ...publicSheet, dayLabel: slot.dayLabel || '', arenaName: slot.arenaName || '' }
+  : null);
+
+/** Older posted classes have no day or arena, so the public filters would hide them. Never throws. */
+export const addMissingDayArena = async (showId, { rows, projectData }) => {
+  try {
+    const { data, error } = await supabase.from('scoring_class_results').select('sheet_key, public_sheet')
+      .eq('show_id', String(showId)).not('posted_at', 'is', null);
+    if (error) return;
+    const scheduled = getScheduledClasses(projectData);
+    for (const saved of data || []) {
+      const itemId = rows.find((r) => r.key === saved.sheet_key)?.scheduleItemId;
+      const next = withDayArena(saved.public_sheet, scheduled.find((sc) => sc.itemId === itemId));
+      if (next) {
+        await supabase.from('scoring_class_results').update({ public_sheet: next })
+          .eq('show_id', String(showId)).eq('sheet_key', saved.sheet_key);
+      }
+    }
+  } catch (e) {
+    console.warn('Could not add day and arena to posted classes:', e.message);
   }
 };
 

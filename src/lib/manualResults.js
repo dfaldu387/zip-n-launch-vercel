@@ -20,7 +20,7 @@ export const parseScore = (text) => {
   return Number.isFinite(n) ? n : null;
 };
 
-export const blankRow = () => ({ backNumber: '', value: '', dq: false, placing: '' });
+export const blankRow = () => ({ backNumber: '', value: '', dq: false, placing: '', riderName: '', horseName: '' });
 
 /**
  * rows are in the order they were typed (that is the work order). Returns { results, error }.
@@ -51,8 +51,13 @@ export const buildManualResults = (rows, mode) => {
     }
     const status = r.dq ? 'dq' : mode === 'time' ? (value === null ? 'no_time' : 'timed') : 'ok';
     const own = Number.parseInt(r.placing, 10);
+    const rider = String(r.riderName || '').trim();
+    const horse = String(r.horseName || '').trim();
     list.push({
       back_number: back,
+      // Names are optional.
+      ...(rider ? { rider_name: rider } : {}),
+      ...(horse ? { horse_name: horse } : {}),
       work_order: i + 1,
       total: r.dq || mode === 'order' ? null : value,
       status,
@@ -88,6 +93,8 @@ export const rowsFromResults = (results) => [...(results || [])]
     value: x.total === null || x.total === undefined ? '' : String(x.total),
     dq: x.status === 'dq',
     placing: x.placing_set && x.placing ? String(x.placing) : '',
+    riderName: x.rider_name || '',
+    horseName: x.horse_name || '',
   }));
 
 export const isManualResult = (saved) => !!saved?.results?.[0]?.manual;

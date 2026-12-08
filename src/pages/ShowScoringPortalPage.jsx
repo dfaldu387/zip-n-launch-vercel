@@ -13,6 +13,7 @@ import { isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { classKeysOf, postState, setClassPosted, loadAutoPost, saveAutoPost } from '@/lib/scoringPosting';
 import { useToast } from '@/components/ui/use-toast';
 import { isManualResult } from '@/lib/manualResults';
+import { isRowFinal } from '@/lib/resultsJudges';
 
 /**
  * Scoring Portal: one row per class + judge. Click a row to open that judge's
@@ -151,7 +152,7 @@ const ShowScoringPortalPage = () => {
     if (error) { setAutoPost(!on); toast({ title: 'Could not save the Auto-post setting', description: error.message, variant: 'destructive' }); return; }
     toast({
       title: on ? 'Auto-post is on' : 'Auto-post is off',
-      description: on ? 'Classes post by themselves when every judge is done. Classes already finished need Post results.' : 'Click Post results on each class.',
+      description: on ? 'Classes post by themselves when every judge is done. Classes already finished need Mark Final in Results Entry.' : 'Approve each class in Results Entry.',
     });
   };
   const filteredRows = rows.filter((r) => {
@@ -199,7 +200,7 @@ const ShowScoringPortalPage = () => {
             <label className="mb-4 flex w-fit cursor-pointer items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
               <input type="checkbox" className="h-4 w-4" checked={autoPost} onChange={(e) => toggleAutoPost(e.target.checked)} />
               <span className="font-medium">Auto-post results when all judges are done</span>
-              <span className="text-xs text-muted-foreground">{autoPost ? 'On' : 'Off: click Post results on each class'}</span>
+              <span className="text-xs text-muted-foreground">{autoPost ? 'On' : 'Off: approve each class in Results Entry'}</span>
             </label>
           )}
 
@@ -299,7 +300,7 @@ const ShowScoringPortalPage = () => {
                               </button>
                             ) : <span className="text-xs text-muted-foreground">Not completed</span>}
                             {/* Typed from the paper sheet. Live-scored lines are changed on their own sheet. */}
-                            {(!done || isManualResult(done)) && (
+                            {isRowFinal(show?.project_data, r) ? <span className="mt-1 block text-xs font-semibold text-emerald-700">Final</span> : (!done || isManualResult(done)) && (
                               <button
                                 type="button"
                                 className="mt-1 block text-xs font-medium text-primary underline"
@@ -331,6 +332,14 @@ const ShowScoringPortalPage = () => {
                             <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
                               {(() => {
                                 const ps = postOf(r);
+                                if (r.scheduleItemId) {
+                                  if (ps.state === 'posted') {
+                                    return <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-900/60 dark:text-sky-100"><Globe className="h-3.5 w-3.5" /> Posted</span>;
+                                  }
+                                  if (ps.state === 'ready') {
+                                    return <button type="button" className="text-xs font-medium text-primary underline" onClick={() => navigate(`/horse-show-manager/results-management/${showId}`)}>Approve in Results</button>;
+                                  }
+                                }
                                 if (ps.state === 'posted') {
                                   return (
                                     <span className="inline-flex items-center gap-1.5">

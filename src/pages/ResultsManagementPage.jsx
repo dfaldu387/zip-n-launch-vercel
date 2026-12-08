@@ -59,7 +59,7 @@ const ResultsManagementPage = () => {
     const isReadOnly = isWizardReadOnly(selectedShow?.project_data, 'results');
 
     const handleSave = async (updatedProjectData) => {
-        if (!selectedShow || isReadOnly) return; // a locked section must never write back
+        if (!selectedShow || isReadOnly) return false; // a locked section must never write back
         setIsSaving(true);
         try {
             // Only `results` is this page's; everything else comes from the newest copy.
@@ -70,8 +70,10 @@ const ResultsManagementPage = () => {
             setSelectedShow(prev => ({ ...prev, project_data: dataWithStatus }));
             setShows(prev => prev.map(s => s.id === selectedShow.id ? { ...s, project_data: dataWithStatus } : s));
             toast({ title: 'Results Saved', description: 'All results data has been saved successfully.' });
+            return true;
         } catch (error) {
             toast({ title: 'Error saving', description: error.message, variant: 'destructive' });
+            return false;
         } finally {
             setIsSaving(false);
         }

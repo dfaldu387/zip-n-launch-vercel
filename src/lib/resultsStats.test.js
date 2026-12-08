@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getResultsStats } from './resultsUtils';
+import { getResultsStats, hasEntryData } from './resultsUtils';
 
 describe('getResultsStats with the schedule', () => {
     const scheduled = [{ itemId: 'a' }, { itemId: 'b' }, { itemId: 'c' }];
@@ -19,5 +19,15 @@ describe('getResultsStats with the schedule', () => {
 
     it('keeps the old behaviour without a schedule', () => {
         expect(getResultsStats({ a: { status: 'final', entries: [] } }).total).toBe(1);
+    });
+});
+
+describe('hasEntryData', () => {
+    it('keeps a row with only a back number or only a score', () => {
+        expect(hasEntryData({ riderName: '', backNumber: '909' })).toBe(true);
+        expect(hasEntryData({ score: 0 })).toBe(true);
+    });
+    it('drops a blank row', () => {
+        expect(hasEntryData({ placing: 1, riderName: ' ', horseName: '', score: null, time: null, backNumber: '' })).toBe(false);
     });
 });

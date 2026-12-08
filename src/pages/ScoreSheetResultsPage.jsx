@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/lib/supabaseClient';
 import { isShowPublished } from '@/lib/showPublishing';
+import { hasEntryData } from '@/lib/resultsUtils';
 
 const STATUS_BADGES = {
     pending: { label: 'Not yet started', variant: 'secondary' },
@@ -94,7 +95,7 @@ const ScoreSheetResultsPage = () => {
 
     const isFinal = classResult?.status === 'final';
     const visibleEntries = (classResult?.entries || [])
-        .filter(e => e.riderName?.trim() || e.horseName?.trim())
+        .filter(hasEntryData)
         .sort((a, b) => (a.placing || 999) - (b.placing || 999));
 
     const renderBody = () => {
@@ -154,6 +155,11 @@ const ScoreSheetResultsPage = () => {
                         <p className="text-sm text-muted-foreground mt-1">
                             Check back after the class is judged.
                         </p>
+                        {record?.project_id && (
+                            <Button variant="outline" size="sm" className="mt-3" onClick={() => navigate(`/event-results/${record.project_id}`)}>
+                                See all results of this show
+                            </Button>
+                        )}
                     </div>
                 </div>
             );

@@ -20,6 +20,7 @@ import { LIVE_SAMPLE_MANEUVERS } from '@/lib/scoringLive';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import { autoPostIfReady } from '@/lib/scoringPosting';
 import { isManualResult } from '@/lib/manualResults';
+import { isRowFinal } from '@/lib/resultsJudges';
 import { maneuversForRow, isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { formatSheetDate, formatScore, SAMPLE_MANEUVERS, DEFAULT_RULES } from '@/lib/scoringSheetInfo';
 
@@ -189,10 +190,16 @@ const ScoringSheetPage = () => {
                 )}
               </div>
 
-              {typedKey === sheet.key ? (
+              {isRowFinal(show?.project_data, sheet) ? (
                 <div className="rounded-lg border bg-amber-50 p-4 text-sm text-amber-900">
-                  <p>The results for this judge were typed from the paper score sheet. To score live instead, remove the typed results first.</p>
+                  <p>This class is marked Final in Results Entry, so scores cannot be changed. Reopen it there first.</p>
+                  <Button size="sm" className="mt-3" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}/class-sheet?key=${encodeURIComponent(sheet.key)}`)}>View score sheet</Button>
+                </div>
+              ) : typedKey === sheet.key ? (
+                <div className="rounded-lg border bg-amber-50 p-4 text-sm text-amber-900">
+                  <p>The results for this judge were typed from the paper score sheet. Live scoring replaces them when you complete the class.</p>
                   <Button size="sm" className="mt-3" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}/enter?key=${encodeURIComponent(sheet.key)}`)}>Edit typed results</Button>
+                  <Button size="sm" variant="outline" className="ml-2 mt-3" onClick={() => setTypedKey(null)}>Score live instead</Button>
                 </div>
               ) : sheetType === 'general' && isCustom ? (
                 !custom.ready ? (

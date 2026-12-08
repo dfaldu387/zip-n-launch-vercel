@@ -5,6 +5,15 @@ import { formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { judgeTitle, summarizeClass, sortLines, rawOf, totalText, backNumbersOf } from '@/lib/classSheetRows';
 
+// Rider and horse, only when somebody typed them.
+const Names = ({ line }) => {
+  const text = [line.riderName, line.horseName].filter(Boolean).join(' / ');
+  return text ? <span className="block text-[10px] font-normal">{text}</span> : null;
+};
+
+// Raw score and penalties exist only for tablet scoring. Typed results would leave them empty.
+const hasDetail = (sheet) => sheet.lines.some((l) => !l.manual);
+
 export const ManeuverDescriptions = ({ sheet }) => {
   if (!sheet || sheet.ownNumbers || sheet.maneuvers.length === 0) return null;
   return (
@@ -28,7 +37,7 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
           <th className="border px-2 py-1">Place</th>
           <th className="border px-2 py-1">Back #</th>
           {s.maneuvers.map((m, n) => <th key={`${m}-${n}`} className="border px-1 py-1 font-medium leading-tight">{s.ownNumbers ? m : `M${n + 1}`}</th>)}
-          {s.showTotals && <th className="border px-2 py-1">Penalty</th>}
+          {s.showTotals && hasDetail(s) && <th className="border px-2 py-1">Penalty</th>}
           {s.showTotals && <th className="border px-2 py-1">Total</th>}
           {!hideNotes && <th className="border px-2 py-1">Notes</th>}
         </tr>
@@ -39,6 +48,7 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
             <td className="border px-2 py-1 font-bold">{l.placing ? ordinal(l.placing) : l.status === 'no_time' ? 'NT' : 'DQ'}</td>
             <td className="border px-2 py-1 font-semibold">
               {l.backNumber}
+              <Names line={l} />
               <span className="block whitespace-nowrap text-[10px] font-normal text-muted-foreground">{workOrderLabel(l.workOrder)}</span>
             </td>
             {s.maneuvers.map((m, n) => (
@@ -48,7 +58,7 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
                 <span className="block min-h-[1rem]">{l.scores && l.scores[n] !== null && l.scores[n] !== undefined ? formatScore(l.scores[n]) : ''}</span>
               </td>
             ))}
-            {s.showTotals && <td className="border px-2 py-1 text-center">{l.penaltyTotal ? `-${formatScore(l.penaltyTotal)}` : ''}</td>}
+            {s.showTotals && hasDetail(s) && <td className="border px-2 py-1 text-center">{l.penaltyTotal ? `-${formatScore(l.penaltyTotal)}` : ''}</td>}
             {s.showTotals && <td className="border px-2 py-1 font-bold">{totalText(l)}</td>}
             {!hideNotes && (
               <td className="border px-2 py-1">
@@ -68,7 +78,8 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
 /** 1st under every judge, then 2nd, and so on. A class without scores shows back numbers only. */
 export const PlacingsTable = ({ judges, sheets }) => {
   const scored = sheets.some((s) => s.showTotals);
-  const heads = scored ? ['Back #', 'Raw', 'Penalty', 'Total'] : ['Back #'];
+  const detail = scored && sheets.some(hasDetail);
+  const heads = ['Back #', ...(detail ? ['Raw', 'Penalty'] : []), ...(scored ? ['Total'] : [])];
   const byPlace = sheets.map((s) => new Map(s.lines.filter((l) => l.placing).map((l) => [Number(l.placing), l])));
   const maxPlace = Math.max(0, ...byPlace.map((m) => Math.max(0, ...m.keys())));
   const unplaced = sheets.map((s) => s.lines.filter((l) => !l.placing));
@@ -97,14 +108,14 @@ export const PlacingsTable = ({ judges, sheets }) => {
               <td className="border px-2 py-1 font-bold">{r.label}</td>
               {r.cells.map((l, i) => (l ? (
                 <React.Fragment key={judges[i].key}>
-                  <td className="border px-2 py-1 text-center font-semibold">{l.backNumber}</td>
-                  {scored && (
+                  <td className="border px-2 py-1 text-center font-semibold">{l.backNumber}<Names line={l} /></td>
+                  {detail && (
                     <>
                       <td className="border px-2 py-1 text-center">{rawOf(l) == null ? '' : formatScore(rawOf(l))}</td>
                       <td className="border px-2 py-1 text-center text-red-700">{l.penaltyTotal ? `-${formatScore(l.penaltyTotal)}` : ''}</td>
-                      <td className="border px-2 py-1 text-center font-bold">{totalText(l)}</td>
                     </>
                   )}
+                  {scored && <td className="border px-2 py-1 text-center font-bold">{totalText(l)}</td>}
                 </React.Fragment>
               ) : (
                 <td key={judges[i].key} colSpan={heads.length} className="border px-2 py-1 text-center text-muted-foreground">—</td>

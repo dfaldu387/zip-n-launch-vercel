@@ -3,13 +3,15 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Wand2, Save, Search, ClipboardList, Check, Clock, BarChart3, Download } from 'lucide-react';
+import { Wand2, Save, Search, ClipboardList, Check, Clock, BarChart3 } from 'lucide-react';
 import { ClassResultsCard } from './ClassResultsCard';
-import { getScheduledClasses, initializeResults, getResultsStats } from '@/lib/resultsUtils';
+import { getScheduledClasses, initializeResults, getResultsStats, hasEntryData } from '@/lib/resultsUtils';
 import { supabase } from '@/lib/supabaseClient';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import { useToast } from '@/components/ui/use-toast';
-import { judgesByClass, applyJudge, hasTypedResults } from '@/lib/resultsFromScoring';
+import { judgeLinesByClass, classKeyOf, unfinishedJudges } from '@/lib/resultsJudges';
+import { matchQrToRows } from '@/lib/manualResults';
+import { setClassPosted, loadAutoPost, saveAutoPost, addMissingDayArena } from '@/lib/scoringPosting';
 
 export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   const pd = show?.project_data || {};
@@ -19,29 +21,59 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   const [dirty, setDirty] = useState(false);
   const { toast } = useToast();
 
-  // Completed Scoring Portal classes for this show: Entry Results can pull their placings in.
-  const { rows: scoringRows } = useShowScoringClasses(show?.id);
-  const [completedByKey, setCompletedByKey] = useState({});
+  // Judges and what each one has sent: tablet or typed placings, and photos from the QR code.
+  const { rows, book, show: scoringShow } = useShowScoringClasses(show?.id);
+  const [saved, setSaved] = useState({});
+  const [liveKeys, setLiveKeys] = useState(() => new Set());
+  const [sheetPhotos, setSheetPhotos] = useState([]);
+  const [autoPost, setAutoPost] = useState(null); // null = not available
+  const [busyId, setBusyId] = useState(null);
+
+  const loadSaved = useCallback(async () => {
+    if (!show?.id) return;
+    const id = String(show.id);
+    const [results, posted, entries, photos, auto] = await Promise.all([
+      supabase.from('scoring_class_results').select('sheet_key, results, completed_at').eq('show_id', id),
+      // Read on its own, so the list still loads if the posting column is not there yet.
+      supabase.from('scoring_class_results').select('sheet_key, posted_at').eq('show_id', id),
+      supabase.from('scoring_entries').select('sheet_key').eq('show_id', id),
+      supabase.rpc('list_posted_score_sheets', { p_project_id: show.id }),
+      loadAutoPost(id),
+    ]);
+    if (results.error) { toast({ title: 'Could not load the judges\u2019 results', description: results.error.message, variant: 'destructive' }); return; }
+    const postedBy = Object.fromEntries((posted.data || []).map((d) => [d.sheet_key, d.posted_at]));
+    setSaved(Object.fromEntries((results.data || []).map((d) => [d.sheet_key, { ...d, posted_at: postedBy[d.sheet_key] || null }])));
+    setLiveKeys(new Set((entries.data || []).map((e) => e.sheet_key)));
+    setSheetPhotos(photos.data?.sheets || []);
+    setAutoPost(auto.ok ? auto.on : null);
+  }, [show?.id, toast]);
   useEffect(() => {
-    if (!show?.id) return undefined;
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase.from('scoring_class_results').select('sheet_key, results, completed_at').eq('show_id', show.id);
-      if (!cancelled) setCompletedByKey(Object.fromEntries((data || []).map((d) => [d.sheet_key, d])));
-    })();
-    return () => { cancelled = true; };
-  }, [show?.id]);
-  const judgeMap = useMemo(() => judgesByClass(pd, scoringRows, completedByKey), [pd, scoringRows, completedByKey]);
-  const pullableCount = Object.keys(judgeMap).length;
-  // Completed Scoring Portal classes that no scheduled class here matches (shown so the reason is visible).
-  const completedRows = useMemo(() => scoringRows.filter((r) => completedByKey[r.key]), [scoringRows, completedByKey]);
-  const unmatchedRows = useMemo(() => {
-    const matched = new Set(Object.values(judgeMap).flat().map((j) => j.key));
-    return completedRows.filter((r) => !matched.has(r.key));
-  }, [completedRows, judgeMap]);
+    loadSaved();
+    // Judges score on other devices, so refresh when this tab is opened again.
+    window.addEventListener('focus', loadSaved);
+    return () => window.removeEventListener('focus', loadSaved);
+  }, [loadSaved]);
+
+  useEffect(() => {
+    if (show?.id && rows.length > 0) addMissingDayArena(show.id, { rows, projectData: scoringShow?.project_data });
+  }, [show?.id, rows, scoringShow]);
+
+  const lineMap = useMemo(() => judgeLinesByClass(rows), [rows]);
+  // The newest photo wins when a judge's sheet was uploaded twice.
+  const photoByKey = useMemo(() => {
+    const out = {};
+    [...sheetPhotos].sort((a, b) => String(a.posted_at || '').localeCompare(String(b.posted_at || '')))
+      .forEach((p) => { const found = matchQrToRows(p, rows); if (found.length === 1) out[found[0].key] = p; });
+    return out;
+  }, [sheetPhotos, rows]);
 
   const scheduledClasses = useMemo(() => getScheduledClasses(pd), [pd]);
-  const stats = useMemo(() => getResultsStats(classResults, scheduledClasses), [classResults, scheduledClasses]);
+  const stats = useMemo(() => {
+    const base = getResultsStats(classResults, scheduledClasses);
+    const withData = scheduledClasses.filter((sc) => classResults[sc.itemId]?.entries?.some(hasEntryData)
+      || (lineMap[sc.itemId] || []).some((l) => saved[l.key])).length;
+    return { ...base, withData };
+  }, [classResults, scheduledClasses, lineMap, saved]);
 
   // Group by day and arena
   const byDay = useMemo(() => {
@@ -73,7 +105,7 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
     // Merge: keep existing entries, add missing classes
     const merged = { ...initialized.classResults };
     for (const [key, existing] of Object.entries(classResults)) {
-      if (existing.entries?.some(e => e.riderName?.trim())) {
+      if (existing.status === 'final' || existing.scoreSheets?.length || existing.entries?.some(hasEntryData)) {
         merged[key] = existing; // preserve user data
       }
     }
@@ -84,29 +116,40 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   const blankResult = (sc) => classResults[sc.itemId]
     || { classNumber: sc.classNumber, className: sc.className, status: 'pending', scoringType: 'placed', entries: [] };
 
-  // Fill every class that has a completed Scoring Portal sheet and nothing typed in yet.
-  // With more than one judge, the first judge is used; the class card lets you pick another.
-  const handlePullAll = () => {
-    let filled = 0;
-    const next = { ...classResults };
-    for (const sc of scheduledClasses) {
-      const judges = judgeMap[sc.itemId];
-      if (!judges?.length) continue;
-      const base = blankResult(sc);
-      if (base.status === 'final' || hasTypedResults(base)) continue;
-      next[sc.itemId] = applyJudge(base, judges[0]);
-      filled += 1;
-    }
+  // Mark Final = approve: saved at once, frozen, and sent to the public Results page.
+  // Reopen takes it off the public page again.
+  const setFinal = async (sc, on) => {
+    const files = classResults[sc.itemId]?.scoreSheets || [];
+    const missing = on ? unfinishedJudges(lineMap[sc.itemId] || [], { saved, liveKeys, files, photos: photoByKey }) : [];
+    if (missing.length > 0 && !window.confirm(`Not finished yet:\n\n${missing.join('\n')}\n\nMark Final anyway? It locks the class, and only what has arrived becomes public.`)) return;
+    const next = {
+      ...classResults,
+      [sc.itemId]: { ...blankResult(sc), status: on ? 'final' : 'in-progress', updatedAt: new Date().toISOString() },
+    };
+    setBusyId(sc.itemId);
+    const ok = await onSave({ ...pd, results: { classResults: next, settings } });
+    if (!ok) { setBusyId(null); return; }
     setClassResults(next);
-    if (filled > 0) setDirty(true);
-    toast({
-      title: filled > 0 ? `Filled ${filled} class${filled === 1 ? '' : 'es'} from the Scoring Portal` : 'Nothing to fill',
-      description: filled > 0 ? 'Check them, then press Save Results.' : 'Classes that are final or already have typed results are left alone.',
-    });
+    setDirty(false);
+    const lines = lineMap[sc.itemId] || [];
+    const only = lines.filter((l) => saved[l.key]).map((l) => l.key);
+    const classes = new Map(lines.map((l) => [classKeyOf(l.row), l.row]));
+    for (const row of classes.values()) {
+      if (on && !lines.some((l) => saved[l.key] && classKeyOf(l.row) === classKeyOf(row))) continue;
+      const { error } = await setClassPosted(show.id, { rows, row, book, show: scoringShow, only: on ? only : undefined }, on);
+      if (error) {
+        toast({ title: on ? 'Saved as Final, but not published' : 'Reopened, but still public', description: error.message, variant: 'destructive' });
+        break;
+      }
+    }
+    await loadSaved();
+    setBusyId(null);
   };
 
-  const handleUseJudge = (sc, judge) => {
-    handleChange(sc.itemId, applyJudge(blankResult(sc), judge));
+  const toggleAutoPost = async (on) => {
+    setAutoPost(on);
+    const { error } = await saveAutoPost(show.id, on);
+    if (error) { setAutoPost(!on); toast({ title: 'Could not save the Auto-post setting', description: error.message, variant: 'destructive' }); }
   };
 
   const handleSave = () => {
@@ -138,8 +181,17 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
         result={{ ...blankResult(sc), classNumber: sc.classNumber }}
         onChange={handleChange}
         showId={show?.id}
-        scoringJudges={judgeMap[sc.itemId] || []}
-        onUseJudge={(judge) => handleUseJudge(sc, judge)}
+        lines={lineMap[sc.itemId] || []}
+        saved={saved}
+        liveKeys={liveKeys}
+        photos={photoByKey}
+        rows={rows}
+        book={book}
+        show={scoringShow}
+        onSaved={loadSaved}
+        onFinal={() => setFinal(sc, true)}
+        onReopen={() => setFinal(sc, false)}
+        busy={busyId === sc.itemId || isSaving}
         arenaName={sc.arenaName}
         dayLabel={sc.dayLabel}
       />
@@ -184,22 +236,16 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
 
       {/* Actions */}
       <div className="flex items-center gap-2 flex-wrap">
-        <Button variant="outline" size="sm" onClick={handleAutoGenerate}>
-          <Wand2 className="h-4 w-4 mr-1.5" /> Auto-Generate Entries
-        </Button>
-        {pullableCount > 0 && (
-          <Button variant="outline" size="sm" onClick={handlePullAll} title="Fill the classes judged in the Scoring Portal">
-            <Download className="h-4 w-4 mr-1.5" /> Fill from Scoring Portal ({pullableCount})
+        {scheduledClasses.some((sc) => !lineMap[sc.itemId]) && (
+          <Button variant="outline" size="sm" onClick={handleAutoGenerate} title="Blank rows for classes that have no judge">
+            <Wand2 className="h-4 w-4 mr-1.5" /> Auto-Generate Entries
           </Button>
         )}
-        {pullableCount === 0 && (
-          <span className="max-w-md text-xs text-muted-foreground">
-            {scoringRows.length === 0
-              ? 'Scoring Portal: no classes found for this show.'
-              : completedRows.length === 0
-                ? 'Scoring Portal: no class is completed yet.'
-                : `Scoring Portal: ${completedRows.length} completed, none matched a class below (${unmatchedRows.slice(0, 3).map((r) => `${r.disciplineName} / ${r.divisionName}`).join('; ')}${unmatchedRows.length > 3 ? '...' : ''}).`}
-          </span>
+        {autoPost !== null && (
+          <label className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-xs">
+            <input type="checkbox" className="h-4 w-4" checked={autoPost} onChange={(e) => toggleAutoPost(e.target.checked)} />
+            <span className="font-medium">Auto-post when all judges are done</span>
+          </label>
         )}
         <div className="flex-1" />
         <div className="relative w-64">
