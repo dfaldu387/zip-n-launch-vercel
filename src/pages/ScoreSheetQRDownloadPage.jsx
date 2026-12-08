@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { Loader2, Download, AlertTriangle, FileText, Trophy, Upload, Eye, CheckCircle2 } from 'lucide-react';
+import { Loader2, Download, AlertTriangle, FileText, Trophy, Upload, Eye, CheckCircle2, PencilLine } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { supabase } from '@/lib/supabaseClient';
@@ -288,6 +288,19 @@ const ScoreSheetQRDownloadPage = () => {
                                         Posted by {record.posted_by_name || 'show staff'} on{' '}
                                         {new Date(record.posted_at).toLocaleString()}
                                     </p>
+                                )}
+
+                                {user && record.project_id && (
+                                    <Button
+                                        onClick={() => navigate(`/horse-show-manager/scoring-portal/${record.project_id}/enter?qr=${record.id}`)}
+                                        className="w-full justify-start h-14"
+                                    >
+                                        <PencilLine className="mr-3 h-5 w-5" />
+                                        <div className="text-left">
+                                            <div className="font-medium">Enter Results</div>
+                                            <div className="text-xs opacity-80">Type this judge's results in the Scoring Portal</div>
+                                        </div>
+                                    </Button>
                                 )}
 
                                 {user ? (

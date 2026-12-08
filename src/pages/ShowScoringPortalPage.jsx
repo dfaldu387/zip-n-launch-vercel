@@ -12,6 +12,7 @@ import { SHEET_TYPES, DEFAULT_SHEET_TYPE } from '@/lib/scoringSheetTypes';
 import { isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { classKeysOf, postState, setClassPosted, loadAutoPost, saveAutoPost } from '@/lib/scoringPosting';
 import { useToast } from '@/components/ui/use-toast';
+import { isManualResult } from '@/lib/manualResults';
 
 /**
  * Scoring Portal: one row per class + judge. Click a row to open that judge's
@@ -137,7 +138,7 @@ const ShowScoringPortalPage = () => {
   const doPost = async (r, on) => {
     const keys = classKeysOf(rows, r);
     setBusyKey(r.key);
-    const { error } = await setClassPosted(showId, keys, on);
+    const { error } = await setClassPosted(showId, { rows, row: r, book, show }, on);
     setBusyKey(null);
     if (error) { toast({ title: on ? 'Could not post the results' : 'Could not unpost the results', description: error.message, variant: 'destructive' }); return; }
     const stamp = on ? new Date().toISOString() : null;
@@ -297,6 +298,16 @@ const ShowScoringPortalPage = () => {
                                 <CheckCircle2 className="h-3.5 w-3.5" /> Completed · {openKey === r.key ? 'Hide' : 'Placings'}
                               </button>
                             ) : <span className="text-xs text-muted-foreground">Not completed</span>}
+                            {/* Typed from the paper sheet. Live-scored lines are changed on their own sheet. */}
+                            {(!done || isManualResult(done)) && (
+                              <button
+                                type="button"
+                                className="mt-1 block text-xs font-medium text-primary underline"
+                                onClick={(e) => { e.stopPropagation(); rememberPlace(r); navigate(`/horse-show-manager/scoring-portal/${showId}/enter?key=${encodeURIComponent(r.key)}`); }}
+                              >
+                                {done ? 'Edit results' : 'Enter results'}
+                              </button>
+                            )}
                           </td>
                           <td className="px-3 py-3">
                             {(() => {

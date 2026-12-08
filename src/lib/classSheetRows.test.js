@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildClassSheetRows, judgeTitle, summarizeClass } from './classSheetRows';
+import { buildClassSheetRows, judgeTitle, summarizeClass, publicSheetOf, groupPublicClasses } from './classSheetRows';
 
 describe('class sheet rows', () => {
   it('titles judges A, B...', () => {
@@ -34,5 +34,22 @@ describe('class summary', () => {
   });
   it('returns empty numbers for a class with no scores', () => {
     expect(summarizeClass([])).toMatchObject({ entries: 0, scored: 0, high: null, low: null, average: null });
+  });
+});
+
+describe('public copy of a class', () => {
+  const sheet = { maneuvers: ['Walk'], showTotals: true, lines: [{ placing: 1, backNumber: '205', total: 71, notes: 'private', maneuverNotes: [{ maneuver: 'Walk', note: 'private' }] }] };
+
+  it('never carries judge notes', () => {
+    const p = publicSheetOf(sheet, { classKey: 'c1', judgeIndex: 0 });
+    expect(JSON.stringify(p)).not.toContain('private');
+    expect(p.lines[0]).toMatchObject({ placing: 1, backNumber: '205', total: 71 });
+  });
+
+  it('groups judges back into one class in judge order and class order', () => {
+    const make = (classKey, judgeIndex, classNumber) => publicSheetOf(sheet, { classKey, judgeIndex, classNumber, judgeName: `j${judgeIndex}` });
+    const classes = groupPublicClasses([make('b', 0, 9), make('a', 1, 8), make('a', 0, 8)]);
+    expect(classes.map((c) => c.classKey)).toEqual(['a', 'b']);
+    expect(classes[0].judges.map((j) => j.judgeName)).toEqual(['j0', 'j1']);
   });
 });

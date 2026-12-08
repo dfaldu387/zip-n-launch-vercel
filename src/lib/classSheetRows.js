@@ -1,5 +1,6 @@
 // Rows for the printable "whole class" score sheet. Pure helpers, tested in classSheetRows.test.js.
 import { scorecardOf } from '@/lib/scoringLive';
+import { formatScore } from '@/lib/scoringSheetInfo';
 
 // "Judge A – Brian": the letter follows the judge's position in the class (A, B, C...).
 export const judgeTitle = (index, name) => {
@@ -53,4 +54,61 @@ export const summarizeClass = (lines) => {
     average: avg(totals),
     avgPenalty: avg(scored.map((l) => Number(l.penaltyTotal || 0))),
   };
+};
+
+// Placing sort keeps horses without a placing (NT / DQ) at the bottom. 'order' = work order.
+export const sortLines = (lines, sortBy) => {
+  const copy = [...(lines || [])];
+  if (sortBy === 'order') return copy.sort((a, b) => (Number(a.workOrder) || 9999) - (Number(b.workOrder) || 9999));
+  return copy.sort((a, b) => (a.placing ? Number(a.placing) : 9999) - (b.placing ? Number(b.placing) : 9999));
+};
+
+// Raw score = final total plus the penalties that were taken off. Timed classes have no raw score.
+export const rawOf = (l) => (!l.manual && l.status === 'ok' && l.total != null ? Number(l.total) + Number(l.penaltyTotal || 0) : null);
+
+export const totalText = (l) => (l.status === 'dq' || l.total == null ? '—' : l.status === 'timed' ? `${Number(l.total).toFixed(3)}s` : formatScore(l.total));
+
+export const backNumbersOf = (sheets) => [...new Set((sheets || []).flatMap((s) => s.lines.map((l) => String(l.backNumber))))]
+  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+/**
+ * The copy of one judge's sheet that the public may see. Fields are picked one by one on
+ * purpose: judge notes (and anything added to a line later) never reach the public page.
+ */
+export const publicSheetOf = (sheet, info) => ({
+  ...info,
+  maneuvers: sheet.maneuvers,
+  ownNumbers: !!sheet.ownNumbers,
+  showTotals: !!sheet.showTotals,
+  lines: sheet.lines.map((l) => ({
+    placing: l.placing,
+    status: l.status,
+    backNumber: l.backNumber,
+    workOrder: l.workOrder,
+    total: l.total,
+    scores: l.scores,
+    penaltyByManeuver: l.penaltyByManeuver,
+    penaltyTotal: l.penaltyTotal,
+    manual: l.manual,
+  })),
+});
+
+/** Public copies grouped back into classes: [{ classKey, info, judges, sheets }], in class order. */
+export const groupPublicClasses = (publicSheets) => {
+  const byClass = new Map();
+  (publicSheets || []).forEach((p) => {
+    if (!p?.classKey) return;
+    if (!byClass.has(p.classKey)) byClass.set(p.classKey, []);
+    byClass.get(p.classKey).push(p);
+  });
+  return [...byClass.entries()].map(([classKey, list]) => {
+    const ordered = [...list].sort((a, b) => (a.judgeIndex || 0) - (b.judgeIndex || 0));
+    return {
+      classKey,
+      info: ordered[0],
+      judges: ordered.map((p) => ({ key: `${classKey}#${p.judgeIndex}`, judgeName: p.judgeName })),
+      sheets: ordered.map((p) => ({ maneuvers: p.maneuvers || [], ownNumbers: p.ownNumbers, showTotals: p.showTotals, lines: p.lines || [], done: true })),
+    };
+  }).sort((a, b) => (a.info.classNumber ?? 1e9) - (b.info.classNumber ?? 1e9)
+    || `${a.info.discipline} ${a.info.division} ${a.info.go || ''}`.localeCompare(`${b.info.discipline} ${b.info.division} ${b.info.go || ''}`, undefined, { numeric: true }));
 };

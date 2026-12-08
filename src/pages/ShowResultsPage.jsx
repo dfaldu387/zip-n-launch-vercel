@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/lib/supabaseClient';
 import { useToast } from '@/components/ui/use-toast';
 import { resolvePostedSheetLink } from '@/lib/postedScoreSheets';
+import PublicClassResults from '@/components/scoring/PublicClassResults';
 
 /**
  * The door Robert asked for: "exhibitors can see the score sheets online through
@@ -27,6 +28,8 @@ const ShowResultsPage = () => {
     const { toast } = useToast();
     const [project, setProject] = useState(null);
     const [sheets, setSheets] = useState([]);
+    // Classes posted from the Scoring Portal.
+    const [classSheets, setClassSheets] = useState([]);
     const [published, setPublished] = useState(false);
     const [status, setStatus] = useState('loading');
     const [error, setError] = useState(null);
@@ -73,15 +76,23 @@ const ShowResultsPage = () => {
 
             const sheets = posted?.sheets || [];
 
+            // A problem here (for example the SQL not run yet) must not hide the score sheet photos.
+            const { data: portal, error: portalError } = await supabase
+                .rpc('get_public_class_results', { p_project_id: id });
+            if (cancelled) return;
+            if (portalError) console.warn('Could not load class results:', portalError.message);
+            const classResults = portal?.sheets || [];
+
             // The function withholds the sheets from the public until the show is
             // published, so "not published and nothing to show" is the lock screen.
             // Signed-in staff get their sheets back and fall through to the list.
-            if (!posted?.published && sheets.length === 0) {
+            if (!posted?.published && sheets.length === 0 && classResults.length === 0) {
                 setStatus('unpublished');
                 return;
             }
 
             setSheets(sheets);
+            setClassSheets(classResults);
             setPublished(!!posted?.published);
             setStatus('ready');
         };
@@ -184,7 +195,7 @@ const ShowResultsPage = () => {
                         </Card>
                     )}
 
-                    {status === 'ready' && sheets.length === 0 && finalResults.length === 0 && (
+                    {status === 'ready' && sheets.length === 0 && finalResults.length === 0 && classSheets.length === 0 && (
                         <Card>
                             <CardContent className="py-12 text-center space-y-3">
                                 <FileText className="h-10 w-10 mx-auto text-muted-foreground opacity-40" />
@@ -194,6 +205,17 @@ const ShowResultsPage = () => {
                                 </p>
                             </CardContent>
                         </Card>
+                    )}
+
+                    {status === 'ready' && classSheets.length > 0 && (
+                        <>
+                            {!published && (
+                                <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                                    Preview: this show is not published yet, so only you can see these results.
+                                </p>
+                            )}
+                            <PublicClassResults publicSheets={classSheets} photos={sheets} onOpenPhoto={openSheet} />
+                        </>
                     )}
 
                     {status === 'ready' && finalResults.length > 0 && (

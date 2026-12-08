@@ -19,6 +19,7 @@ import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
 import { LIVE_SAMPLE_MANEUVERS } from '@/lib/scoringLive';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import { autoPostIfReady } from '@/lib/scoringPosting';
+import { isManualResult } from '@/lib/manualResults';
 import { maneuversForRow, isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { formatSheetDate, formatScore, SAMPLE_MANEUVERS, DEFAULT_RULES } from '@/lib/scoringSheetInfo';
 
@@ -38,6 +39,8 @@ const ScoringSheetPage = () => {
   // Per-class maneuver override (null = follow the discipline) and whether scoring has started.
   const [classOff, setClassOff] = useState(null);
   const [hasEntries, setHasEntries] = useState(false);
+  // Results typed from paper: the live board must not save over them.
+  const [typedKey, setTypedKey] = useState(null);
 
   const sheet = useMemo(() => rows.find((r) => r.key === params.get('key')) || null, [rows, params]);
   // Custom pattern classes: columns are numbers, set once for all judges of the class.
@@ -47,7 +50,7 @@ const ScoringSheetPage = () => {
     && r.divisionName === sheet.divisionName && (r.goNumber || 0) === (sheet.goNumber || 0)
   )).map((r) => r.key) : []), [rows, sheet]);
   // After a judge completes the class: post it if the show has Auto-post on and every judge is done.
-  const afterComplete = () => (sheet ? autoPostIfReady(showId, sheet.key, rows) : null);
+  const afterComplete = () => (sheet ? autoPostIfReady(showId, sheet.key, { rows, book, show }) : null);
   const [custom, setCustom] = useState({ ready: false, config: null, locked: false, error: null });
   const classKeysText = classSheetKeys.join('^');
   useEffect(() => {
@@ -115,13 +118,15 @@ const ScoringSheetPage = () => {
     if (!sheet?.key) { setClassOff(null); setHasEntries(false); return undefined; }
     let cancelled = false;
     (async () => {
-      const [{ data: st }, { count }] = await Promise.all([
+      const [{ data: st }, { count }, { data: saved }] = await Promise.all([
         supabase.from('scoring_class_settings').select('maneuver_off').eq('show_id', String(showId)).eq('sheet_key', sheet.key).maybeSingle(),
         supabase.from('scoring_entries').select('id', { count: 'exact', head: true }).eq('show_id', String(showId)).eq('sheet_key', sheet.key),
+        supabase.from('scoring_class_results').select('results').eq('show_id', String(showId)).eq('sheet_key', sheet.key).maybeSingle(),
       ]);
       if (cancelled) return;
       setClassOff(Array.isArray(st?.maneuver_off) ? st.maneuver_off : null);
       setHasEntries((count || 0) > 0);
+      setTypedKey(isManualResult(saved) ? sheet.key : null);
     })();
     return () => { cancelled = true; };
   }, [showId, sheet?.key]);
@@ -184,7 +189,12 @@ const ScoringSheetPage = () => {
                 )}
               </div>
 
-              {sheetType === 'general' && isCustom ? (
+              {typedKey === sheet.key ? (
+                <div className="rounded-lg border bg-amber-50 p-4 text-sm text-amber-900">
+                  <p>The results for this judge were typed from the paper score sheet. To score live instead, remove the typed results first.</p>
+                  <Button size="sm" className="mt-3" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}/enter?key=${encodeURIComponent(sheet.key)}`)}>Edit typed results</Button>
+                </div>
+              ) : sheetType === 'general' && isCustom ? (
                 !custom.ready ? (
                   <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
                 ) : custom.error ? (
