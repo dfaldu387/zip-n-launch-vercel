@@ -137,13 +137,23 @@ export function hasEntryData(entry) {
 
 /**
  * Score sheet files of the classes marked Final, for the public Results page.
- * Returns [{ classNumber, className, files: [{ id, path, judgeTitle, fileName }] }].
+ * Returns [{ itemId, classNumber, className, files: [{ id, path, judgeTitle, fileName }] }].
  */
 export function finalScoreSheetFiles(classResults) {
-  return Object.values(classResults || {})
-    .filter((r) => r?.status === 'final' && (r.scoreSheets || []).length > 0)
-    .sort((a, b) => (a.classNumber || 0) - (b.classNumber || 0))
-    .map((r) => ({ classNumber: r.classNumber, className: r.className, files: r.scoreSheets }));
+  return Object.entries(classResults || {})
+    .filter(([, r]) => r?.status === 'final' && (r.scoreSheets || []).length > 0)
+    .map(([itemId, r]) => ({ itemId, classNumber: r.classNumber, className: r.className, files: r.scoreSheets }))
+    .sort((a, b) => (a.classNumber || 0) - (b.classNumber || 0));
+}
+
+/**
+ * The files that belong to one public class. A post made now knows its schedule item; an older one
+ * is matched by class number (only when class numbers are shown).
+ */
+export function filesForClass(fileClasses, info) {
+  return (fileClasses || [])
+    .filter((c) => (info?.scheduleItemId ? c.itemId === info.scheduleItemId : info?.classNumber != null && c.classNumber === info.classNumber))
+    .flatMap((c) => c.files);
 }
 
 /**

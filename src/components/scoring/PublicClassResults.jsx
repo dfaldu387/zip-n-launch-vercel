@@ -6,6 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatSheetDate } from '@/lib/scoringSheetInfo';
 import { judgeTitle, groupPublicClasses, backNumbersOf } from '@/lib/classSheetRows';
 import { photosForClass } from '@/lib/manualResults';
+import { filesForClass } from '@/lib/resultsUtils';
+import PublicPlacingsTable from '@/components/results/PublicPlacingsTable';
 import { ScoreTable, PlacingsTable, BackCompare, ClassSummary } from '@/components/scoring/ClassSheetTables';
 
 const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -21,7 +23,7 @@ const Toggle = ({ options, value, onChange }) => options.map(([v, label]) => (
   </button>
 ));
 
-export const ClassBody = ({ judges, sheets, judgeFilter, backSearch = '', photos = [], onOpenPhoto, hideNotes = true }) => {
+export const ClassBody = ({ judges, sheets, judgeFilter, backSearch = '', photos = [], onOpenPhoto, files = [], onOpenFile, hideNotes = true }) => {
   // A class without scores has nothing but back numbers to show.
   const hasSheets = sheets.some((s) => s.showTotals || s.maneuvers.length > 0);
   const [view, setView] = useState('placings');
@@ -31,11 +33,16 @@ export const ClassBody = ({ judges, sheets, judgeFilter, backSearch = '', photos
 
   return (
     <div className="border-t px-3 pb-4 pt-3">
-      {photos.some(Boolean) && (
+      {(photos.some(Boolean) || files.length > 0) && (
         <div className="mb-3 flex flex-wrap gap-2">
           {judges.map((j, i) => photos[i] && (
             <Button key={j.key} size="sm" variant="outline" onClick={() => onOpenPhoto(photos[i])}>
               <Eye className="mr-1.5 h-4 w-4" /> View score sheet · {judgeTitle(i, j.judgeName)}
+            </Button>
+          ))}
+          {files.map((f) => (
+            <Button key={f.id} size="sm" variant="outline" onClick={() => onOpenFile(f)}>
+              <Eye className="mr-1.5 h-4 w-4" /> View score sheet{f.judgeTitle && f.judgeTitle !== 'Score sheet' ? ` · ${f.judgeTitle}` : ''}
             </Button>
           ))}
         </div>
@@ -64,8 +71,19 @@ export const ClassBody = ({ judges, sheets, judgeFilter, backSearch = '', photos
   );
 };
 
-const PublicClassResults = ({ publicSheets, photos = [], onOpenPhoto }) => {
-  const classes = useMemo(() => groupPublicClasses(publicSheets), [publicSheets]);
+// legacy = classes typed as one whole-class table (no judge lines); they sit in the same list.
+const PublicClassResults = ({ publicSheets, photos = [], onOpenPhoto, fileClasses = [], onOpenFile, legacy = [] }) => {
+  const classes = useMemo(() => {
+    const own = groupPublicClasses(publicSheets);
+    const old = legacy.map((r) => ({
+      classKey: `legacy-${r.itemId}`,
+      legacy: r,
+      info: { classNumber: r.classNumber ?? null, association: '', discipline: r.className || '', division: '', go: null, date: null, dayLabel: r.dayLabel || '', arenaName: r.arenaName || '', scheduleItemId: r.itemId },
+      judges: [],
+      sheets: [],
+    }));
+    return [...own, ...old].sort((a, b) => (a.info.classNumber ?? 1e9) - (b.info.classNumber ?? 1e9));
+  }, [publicSheets, legacy]);
   const [search, setSearch] = useState('');
   const [discipline, setDiscipline] = useState('');
   const [division, setDivision] = useState('');
@@ -127,12 +145,26 @@ const PublicClassResults = ({ publicSheets, photos = [], onOpenPhoto }) => {
                 <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
                 {c.info.classNumber != null && <span className="font-mono text-sm text-muted-foreground">#{c.info.classNumber}</span>}
                 <span className="text-sm font-medium">
-                  {c.info.association} {c.info.discipline} · {c.info.division}{c.info.go ? ` (Go ${c.info.go})` : ''}
+                  {c.legacy ? c.info.discipline : `${c.info.association} ${c.info.discipline} · ${c.info.division}${c.info.go ? ` (Go ${c.info.go})` : ''}`}
                 </span>
                 {c.info.date && <span className="ml-auto whitespace-nowrap text-xs text-muted-foreground">{formatSheetDate(c.info.date)}</span>}
               </button>
-              {isOpen && (
-                <ClassBody photos={photosForClass(photos, c.info, c.judges)} onOpenPhoto={onOpenPhoto} judges={c.judges} sheets={c.sheets} judgeFilter={judge} backSearch={backNumbersOf(c.sheets).find((b) => b.toLowerCase() === needle) || ''} />
+              {isOpen && c.legacy && (
+                <div className="border-t px-3 pb-4 pt-3">
+                  {filesForClass(fileClasses, c.info).length > 0 && (
+                    <div className="mb-3 flex flex-wrap gap-2">
+                      {filesForClass(fileClasses, c.info).map((f) => (
+                        <Button key={f.id} size="sm" variant="outline" onClick={() => onOpenFile(f)}>
+                          <Eye className="mr-1.5 h-4 w-4" /> View score sheet{f.judgeTitle && f.judgeTitle !== 'Score sheet' ? ` · ${f.judgeTitle}` : ''}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                  <PublicPlacingsTable result={c.legacy} />
+                </div>
+              )}
+              {isOpen && !c.legacy && (
+                <ClassBody photos={photosForClass(photos, c.info, c.judges)} onOpenPhoto={onOpenPhoto} files={filesForClass(fileClasses, c.info)} onOpenFile={onOpenFile} judges={c.judges} sheets={c.sheets} judgeFilter={judge} backSearch={backNumbersOf(c.sheets).find((b) => b.toLowerCase() === needle) || ''} />
               )}
             </div>
           );

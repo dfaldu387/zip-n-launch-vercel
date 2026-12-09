@@ -9,8 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/lib/supabaseClient';
 import { useToast } from '@/components/ui/use-toast';
 import { resolvePostedSheetLink } from '@/lib/postedScoreSheets';
-import PublicPlacingsTable from '@/components/results/PublicPlacingsTable';
-import { hasEntryData, finalScoreSheetFiles } from '@/lib/resultsUtils';
+import { hasEntryData, finalScoreSheetFiles, filesForClass, getScheduledClasses } from '@/lib/resultsUtils';
+import { groupPublicClasses } from '@/lib/classSheetRows';
 import { resultsScoreSheetLink } from '@/lib/resultsScoreSheetFiles';
 import PublicClassResults from '@/components/scoring/PublicClassResults';
 
@@ -134,8 +134,10 @@ const ShowResultsPage = () => {
         if (!published) return [];
         const all = project?.project_data?.results?.classResults;
         if (!all) return [];
-        return Object.values(all)
-            .filter(r => r.status === 'final' && r.entries?.some(hasEntryData))
+        const slots = Object.fromEntries(getScheduledClasses(project.project_data).map((sc) => [sc.itemId, sc]));
+        return Object.entries(all)
+            .filter(([, r]) => r.status === 'final' && r.entries?.some(hasEntryData))
+            .map(([itemId, r]) => ({ ...r, itemId, classNumber: classNumbersShown(project.project_data) ? r.classNumber : null, dayLabel: slots[itemId]?.dayLabel || '', arenaName: slots[itemId]?.arenaName || '' }))
             .sort((a, b) => (a.classNumber || 0) - (b.classNumber || 0));
     }, [published, project]);
 
@@ -144,6 +146,12 @@ const ShowResultsPage = () => {
         () => (published ? finalScoreSheetFiles(project?.project_data?.results?.classResults) : []),
         [published, project],
     );
+
+    // Files that belong to a class in the list show inside it; the rest keep a small card of their own.
+    const looseFiles = useMemo(() => {
+        const infos = [...groupPublicClasses(classSheets).map((c) => c.info), ...finalResults.map((r) => ({ scheduleItemId: r.itemId, classNumber: r.classNumber }))];
+        return finalFiles.filter((c) => !infos.some((info) => filesForClass([c], info).length > 0));
+    }, [classSheets, finalResults, finalFiles]);
 
     const openFile = async (file) => {
         const link = await resultsScoreSheetLink(file.path);
@@ -225,47 +233,25 @@ const ShowResultsPage = () => {
                         </Card>
                     )}
 
-                    {status === 'ready' && classSheets.length > 0 && (
+                    {status === 'ready' && (classSheets.length > 0 || finalResults.length > 0) && (
                         <>
                             {!published && (
                                 <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
                                     Preview: this show is not published yet, so only you can see these results.
                                 </p>
                             )}
-                            <PublicClassResults publicSheets={classSheets} photos={sheets} onOpenPhoto={openSheet} />
+                            <PublicClassResults publicSheets={classSheets} photos={sheets} onOpenPhoto={openSheet} fileClasses={finalFiles} onOpenFile={openFile} legacy={finalResults} />
                         </>
                     )}
 
-                    {status === 'ready' && finalResults.length > 0 && (
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>Class Placings</CardTitle>
-                                <CardDescription>Official results for {finalResults.length} class{finalResults.length !== 1 ? 'es' : ''}</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                {finalResults.map((result, idx) => (
-                                    <div key={idx} className="rounded-lg border bg-background/50 overflow-hidden">
-                                        <div className="px-4 py-2 bg-muted/50 font-medium text-sm flex items-center gap-2">
-                                            {classNumbersShown(project?.project_data) && result.classNumber != null && <span className="font-mono text-muted-foreground">#{result.classNumber}</span>}
-                                            <span>{result.className}</span>
-                                            {result.scoringType === 'timed' && <Badge variant="outline" className="text-[10px]">Timed</Badge>}
-                                            {result.scoringType === 'scored' && <Badge variant="outline" className="text-[10px]">Scored</Badge>}
-                                        </div>
-                                        <PublicPlacingsTable result={result} />
-                                    </div>
-                                ))}
-                            </CardContent>
-                        </Card>
-                    )}
-
-                    {status === 'ready' && finalFiles.length > 0 && (
+                    {status === 'ready' && looseFiles.length > 0 && (
                         <Card>
                             <CardHeader>
                                 <CardTitle>Score Sheets</CardTitle>
                                 <CardDescription>Score sheets from the show office</CardDescription>
                             </CardHeader>
                             <CardContent className="space-y-3">
-                                {finalFiles.map((c, idx) => (
+                                {looseFiles.map((c, idx) => (
                                     <div key={idx} className="flex flex-wrap items-center gap-2">
                                         <span className="text-sm font-medium">
                                             {classNumbersShown(project?.project_data) && c.classNumber != null ? `#${c.classNumber} ` : ''}{c.className}

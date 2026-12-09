@@ -12,7 +12,7 @@ import { SHEET_TYPES, DEFAULT_SHEET_TYPE } from '@/lib/scoringSheetTypes';
 import { isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { classKeysOf, postState, setClassPosted, loadAutoPost, saveAutoPost } from '@/lib/scoringPosting';
 import { useToast } from '@/components/ui/use-toast';
-import { isManualResult } from '@/lib/manualResults';
+import { isManualResult, matchQrToRows } from '@/lib/manualResults';
 import { isRowFinal } from '@/lib/resultsJudges';
 
 /**
@@ -38,6 +38,15 @@ const ShowScoringPortalPage = () => {
   const [busyKey, setBusyKey] = useState(null);
   const [openKey, setOpenKey] = useState(null);
   const [completedLoaded, setCompletedLoaded] = useState(false);
+  // Judges who only sent a photo of the score sheet (QR code) still count as having sent something.
+  const [photoKeys, setPhotoKeys] = useState([]);
+  useEffect(() => {
+    if (!showId || rows.length === 0) return;
+    supabase.rpc('list_posted_score_sheets', { p_project_id: showId }).then(({ data }) => {
+      const keys = (data?.sheets || []).flatMap((p) => { const f = matchQrToRows(p, rows); return f.length === 1 ? [f[0].key] : []; });
+      setPhotoKeys([...new Set(keys)]);
+    });
+  }, [showId, rows]);
   const [typesLoaded, setTypesLoaded] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -135,7 +144,7 @@ const ShowScoringPortalPage = () => {
     return m;
   }, [rows, completed]);
   const allDone = (r) => { const j = classJudges.get(classKey(r)) || []; return j.length > 0 && j.every((x) => x.done); };
-  const postOf = (r) => postState(classKeysOf(rows, r), completed);
+  const postOf = (r) => postState(classKeysOf(rows, r), completed, photoKeys);
   const doPost = async (r, on) => {
     const keys = classKeysOf(rows, r);
     setBusyKey(r.key);

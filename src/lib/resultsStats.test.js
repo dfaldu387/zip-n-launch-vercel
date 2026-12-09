@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getResultsStats, hasEntryData, finalScoreSheetFiles } from './resultsUtils';
+import { getResultsStats, hasEntryData, finalScoreSheetFiles, filesForClass } from './resultsUtils';
 
 describe('getResultsStats with the schedule', () => {
     const scheduled = [{ itemId: 'a' }, { itemId: 'b' }, { itemId: 'c' }];
@@ -42,5 +42,18 @@ describe('finalScoreSheetFiles', () => {
     });
     expect(out.map((c) => c.className)).toEqual(['Reining']);
     expect(finalScoreSheetFiles(undefined)).toEqual([]);
+  });
+});
+
+describe('filesForClass', () => {
+  const fileClasses = [
+    { itemId: 'i1', classNumber: 3, className: 'A', files: [{ id: 'f1' }] },
+    { itemId: 'i2', classNumber: 4, className: 'B', files: [{ id: 'f2' }, { id: 'f3' }] },
+  ];
+  it('matches by schedule item, or by class number for older posts', () => {
+    expect(filesForClass(fileClasses, { scheduleItemId: 'i2' }).map((f) => f.id)).toEqual(['f2', 'f3']);
+    expect(filesForClass(fileClasses, { classNumber: 3 }).map((f) => f.id)).toEqual(['f1']);
+    expect(filesForClass(fileClasses, { classNumber: null })).toEqual([]);
+    expect(filesForClass(fileClasses, { scheduleItemId: 'zz', classNumber: 3 })).toEqual([]);
   });
 });

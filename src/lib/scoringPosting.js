@@ -14,13 +14,16 @@ export const classKeysOf = (rows, row) => (row ? rows.filter((r) => sameClass(r,
 
 /**
  * Where a class is in the posting flow. byKey = saved result rows by sheet key ({ posted_at }).
- *   waiting = not every judge has completed it, ready = all done but not posted, posted = all judges posted.
+ *   waiting = a judge has sent neither results nor a photo (photoKeys = judges with a photo), ready = all done but not posted, posted = all judges posted.
  */
-export const postState = (keys, byKey) => {
+export const postState = (keys, byKey, photoKeys = []) => {
   const total = keys.length;
-  const done = keys.filter((k) => byKey?.[k]).length;
-  if (total === 0 || done < total) return { state: 'waiting', done, total };
-  return { state: keys.every((k) => byKey[k].posted_at) ? 'posted' : 'ready', done, total };
+  const withResults = keys.filter((k) => byKey?.[k]);
+  const sent = keys.filter((k) => byKey?.[k] || photoKeys.includes(k));
+  if (total === 0 || sent.length < total) return { state: 'waiting', done: withResults.length, total };
+  // A judge who only sent a photo has no result row: the class is posted when every result row is.
+  const posted = withResults.length > 0 && withResults.every((k) => byKey[k].posted_at);
+  return { state: posted ? 'posted' : 'ready', done: withResults.length, total };
 };
 
 /**
@@ -65,6 +68,7 @@ export const setClassPosted = async (showId, { rows, row, book, show, only }, on
       const slot = scheduled.find((sc) => sc.itemId === judge.scheduleItemId);
       const publicSheet = publicSheetOf(sheetForJudge(data, book, judge), {
         classKey: [judge.associationId, judge.disciplineName, judge.divisionName, judge.goNumber || 0].join('|'),
+        scheduleItemId: judge.scheduleItemId || null,
         classNumber: numbered ? judge.classNumber ?? null : null,
         association: judge.associationId || '',
         discipline: judge.disciplineName || '',
@@ -163,4 +167,33 @@ export const autoPostIfReady = async (showId, sheetKey, { rows, book, show }) =>
   } catch {
     return false;
   }
+};
+
+/** The judge lines of Final classes that the database does not know about yet. */
+export const missingLocks = (finalKeys, lockedKeys) => [...new Set(finalKeys)].filter((k) => !(lockedKeys instanceof Set ? lockedKeys.has(k) : (lockedKeys || []).includes(k)));
+
+const noTable = (error) => ['42P01', 'PGRST205'].includes(error?.code);
+
+/**
+ * Mark Final: lock these judge lines in the database (scoring_locked_sheets). Returns { error, skipped }.
+ * skipped = the table is not there yet (SQL not run): the screens still freeze the class.
+ */
+export const lockSheets = async (showId, keys) => {
+  if (!keys.length) return { error: null };
+  const { error } = await supabase.from('scoring_locked_sheets')
+    .upsert(keys.map((k) => ({ show_id: String(showId), sheet_key: k })), { onConflict: 'show_id,sheet_key', ignoreDuplicates: true });
+  return noTable(error) ? { error: null, skipped: true } : { error };
+};
+
+/** Reopen: let the judges change these lines again. */
+export const unlockSheets = async (showId, keys) => {
+  if (!keys.length) return { error: null };
+  const { error } = await supabase.from('scoring_locked_sheets').delete().eq('show_id', String(showId)).in('sheet_key', keys);
+  return noTable(error) ? { error: null, skipped: true } : { error };
+};
+
+/** Judge lines already locked in the database, or null when the table is not there yet. */
+export const loadLockedKeys = async (showId) => {
+  const { data, error } = await supabase.from('scoring_locked_sheets').select('sheet_key').eq('show_id', String(showId));
+  return error ? null : new Set((data || []).map((d) => d.sheet_key));
 };

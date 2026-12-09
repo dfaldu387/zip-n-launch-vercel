@@ -136,10 +136,15 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
         {isOpen ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
         {result.classNumber != null && <span className="font-mono text-sm font-bold text-muted-foreground w-10">#{result.classNumber}</span>}
         <span className="font-medium text-sm flex-1 truncate">{result.className}</span>
-        {hasJudges && received > 0 && <Badge variant="secondary" className="text-xs">{received} of {lines.length} judges</Badge>}
-        {!hasJudges && entryCount > 0 && <Badge variant="secondary" className="text-xs">{entryCount} entries</Badge>}
-        {isPublic && <Badge className="text-[10px] bg-sky-100 text-sky-800"><Globe className="h-3 w-3 mr-1" />Public</Badge>}
-        <Badge className={cn('text-[10px]', statusConfig.color)}>{statusConfig.label}</Badge>
+        <span className="hidden w-28 truncate text-xs text-muted-foreground md:block">{dayLabel}</span>
+        <span className="hidden w-24 truncate text-xs text-muted-foreground md:block">{arenaName}</span>
+        <span className="hidden w-28 md:block">
+          {hasJudges
+            ? <Badge variant="secondary" className="text-xs">{received} of {lines.length} <span className="ml-1 tracking-wide">{lines.map((l) => (['tablet', 'typed'].includes(lineSource(saved[l.key], liveKeys.has(l.key))) ? '✔' : '○')).join(' ')}</span></Badge>
+            : entryCount > 0 && <Badge variant="secondary" className="text-xs">{entryCount} entries</Badge>}
+        </span>
+        <span className="hidden w-16 md:block">{isPublic && <Badge className="text-[10px] bg-sky-100 text-sky-800"><Globe className="h-3 w-3 mr-1" />Public</Badge>}</span>
+        <span className="w-20"><Badge className={cn('text-[10px]', statusConfig.color)}>{statusConfig.label}</Badge></span>
       </button>
 
       {isOpen && (

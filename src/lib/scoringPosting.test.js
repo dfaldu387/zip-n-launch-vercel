@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classKeysOf, postState, autoPostPlan } from './scoringPosting';
+import { classKeysOf, postState, autoPostPlan, missingLocks } from './scoringPosting';
 
 const row = (key, judge, go = 0) => ({ key, associationId: 'AQHA', disciplineName: 'Reining', divisionName: 'Amateur', goNumber: go, judgeName: judge });
 
@@ -29,5 +29,18 @@ describe('scoring posting', () => {
     expect(autoPostPlan(['a', 'b'], [{ sheet_key: 'a', posted_at: 'x' }], ['b']).alreadyPosted).toBe(true);
     expect(autoPostPlan(['a'], [], ['a'])).toEqual({ ready: true, only: [], alreadyPosted: false });
     expect(autoPostPlan([], [], []).ready).toBe(false);
+  });
+
+  it('a photo counts for the Public results label', () => {
+    expect(postState(['a1', 'a2'], { a1: { posted_at: 'x' } }).state).toBe('waiting');
+    expect(postState(['a1', 'a2'], { a1: { posted_at: 'x' } }, ['a2']).state).toBe('posted');
+    expect(postState(['a1', 'a2'], { a1: {} }, ['a2']).state).toBe('ready');
+    expect(postState(['a1'], {}, ['a1']).state).toBe('ready');
+  });
+
+  it('finds Final judge lines the database does not lock yet', () => {
+    expect(missingLocks(['a', 'b', 'a'], new Set(['a']))).toEqual(['b']);
+    expect(missingLocks(['a'], new Set(['a']))).toEqual([]);
+    expect(missingLocks(['a'], null)).toEqual(['a']);
   });
 });

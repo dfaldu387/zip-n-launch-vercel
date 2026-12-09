@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Wand2, Save, Search, ClipboardList, Check, Clock, BarChart3 } from 'lucide-react';
 import { ClassResultsCard } from './ClassResultsCard';
 import { getScheduledClasses, initializeResults, getResultsStats, hasEntryData } from '@/lib/resultsUtils';
@@ -12,7 +11,7 @@ import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import { useToast } from '@/components/ui/use-toast';
 import { judgeLinesByClass, classKeyOf, unfinishedJudges } from '@/lib/resultsJudges';
 import { matchQrToRows } from '@/lib/manualResults';
-import { setClassPosted, setClassPhotosPublic, loadAutoPost, saveAutoPost, addMissingDayArena } from '@/lib/scoringPosting';
+import { setClassPosted, setClassPhotosPublic, loadAutoPost, saveAutoPost, addMissingDayArena, lockSheets, unlockSheets, loadLockedKeys, missingLocks } from '@/lib/scoringPosting';
 
 export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   const pd = show?.project_data || {};
@@ -32,6 +31,7 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   const [sheetPhotos, setSheetPhotos] = useState([]);
   const [autoPost, setAutoPost] = useState(null); // null = not available
   const [busyId, setBusyId] = useState(null);
+  const [lockedKeys, setLockedKeys] = useState(null); // judge lines locked in the database; null = not known
 
   const loadSaved = useCallback(async () => {
     if (!show?.id) return;
@@ -50,6 +50,7 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
     setLiveKeys(new Set((entries.data || []).map((e) => e.sheet_key)));
     setSheetPhotos(photos.data?.sheets || []);
     setAutoPost(auto.ok ? auto.on : null);
+    setLockedKeys(await loadLockedKeys(id));
   }, [show?.id, toast]);
   useEffect(() => {
     loadSaved();
@@ -78,26 +79,6 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
       || (lineMap[sc.itemId] || []).some((l) => saved[l.key])).length;
     return { ...base, withData };
   }, [classResults, scheduledClasses, lineMap, saved]);
-
-  // Group by day and arena
-  const byDay = useMemo(() => {
-    const map = {};
-    for (const sc of scheduledClasses) {
-      if (!map[sc.dayId]) map[sc.dayId] = { label: sc.dayLabel, classes: [] };
-      map[sc.dayId].classes.push(sc);
-    }
-    return Object.values(map);
-  }, [scheduledClasses]);
-
-  const byArena = useMemo(() => {
-    const map = {};
-    for (const sc of scheduledClasses) {
-      const key = `${sc.dayId}::${sc.arenaId}`;
-      if (!map[key]) map[key] = { label: `${sc.arenaName} — ${sc.dayLabel}`, classes: [] };
-      map[key].classes.push(sc);
-    }
-    return Object.values(map);
-  }, [scheduledClasses]);
 
   const handleChange = useCallback((classId, newResult) => {
     setClassResults(prev => ({ ...prev, [classId]: newResult }));
@@ -136,6 +117,13 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
     setClassResults(next);
     setDirty(false);
     const lines = lineMap[sc.itemId] || [];
+    const lineKeys = lines.map((l) => l.key);
+    // Reopen first lets the judges change the class again; Mark Final locks it after posting (below).
+    if (!on) {
+      const unlocked = await unlockSheets(show.id, lineKeys);
+      if (unlocked.error) toast({ title: 'Reopened, but the database lock is still on', description: unlocked.error.message, variant: 'destructive' });
+      else setLockedKeys((k) => (k ? new Set([...k].filter((x) => !lineKeys.includes(x))) : k));
+    }
     const only = lines.filter((l) => saved[l.key]).map((l) => l.key);
     const classes = new Map(lines.map((l) => [classKeyOf(l.row), l.row]));
     for (const row of classes.values()) {
@@ -150,9 +138,23 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
         break;
       }
     }
+    if (on) {
+      const locked = await lockSheets(show.id, lineKeys);
+      if (locked.error) toast({ title: 'Saved as Final, but the database lock failed', description: locked.error.message, variant: 'destructive' });
+    }
     await loadSaved();
     setBusyId(null);
   };
+
+  // Classes that were Final before the database lock existed get locked the first time this page opens.
+  useEffect(() => {
+    if (lockedKeys === null || busyId || rows.length === 0) return;
+    const finalKeys = scheduledClasses.filter((sc) => classResults[sc.itemId]?.status === 'final').flatMap((sc) => (lineMap[sc.itemId] || []).map((l) => l.key));
+    const todo = missingLocks(finalKeys, lockedKeys);
+    if (todo.length === 0) return;
+    lockSheets(show.id, todo).then(({ error }) => { if (!error) setLockedKeys((k) => new Set([...(k || []), ...todo])); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedKeys, rows.length, classResults, busyId]);
 
   const toggleAutoPost = async (on) => {
     setAutoPost(on);
@@ -168,18 +170,30 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
     setDirty(false);
   };
 
-  const filterClasses = (classes) => {
-    if (!searchTerm) return classes;
+  // Same filters as the Scoring Portal list.
+  const [filters, setFilters] = useState({ discipline: '', division: '', judge: '', day: '', arena: '', status: '' });
+  const setFilter = (name, value) => setFilters((f) => ({ ...f, [name]: value }));
+  // Public is its own filter: a class can be Final and Public at the same time.
+  const matchesStatus = (sc, wanted) => (wanted === 'public'
+    ? (lineMap[sc.itemId] || []).some((l) => saved[l.key]?.posted_at)
+    : blankResult(sc).status === wanted);
+  const filterClasses = (classes) => classes.filter((sc) => {
+    const lines = lineMap[sc.itemId] || [];
+    if (filters.discipline && !lines.some((l) => l.row.disciplineName === filters.discipline)) return false;
+    if (filters.division && !lines.some((l) => l.row.divisionName === filters.division)) return false;
+    if (filters.judge && !lines.some((l) => l.row.judgeName === filters.judge)) return false;
+    if (filters.day && sc.dayLabel !== filters.day) return false;
+    if (filters.arena && sc.arenaName !== filters.arena) return false;
+    if (filters.status && !matchesStatus(sc, filters.status)) return false;
+    if (!searchTerm) return true;
     const q = searchTerm.toLowerCase();
-    return classes.filter(sc =>
-      sc.className.toLowerCase().includes(q) ||
-      String(sc.classNumber ?? '').includes(q) ||
-      sc.arenaName?.toLowerCase().includes(q)
-    );
-  };
+    return sc.className.toLowerCase().includes(q) || String(sc.classNumber ?? '').includes(q) || sc.arenaName?.toLowerCase().includes(q);
+  });
+  const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
+  const anyFilter = Object.values(filters).some(Boolean);
 
   const renderClassCards = (classes) => {
-    const filtered = filterClasses(classes);
+    const filtered = classes;
     if (filtered.length === 0) return <p className="text-sm text-muted-foreground py-4 text-center">No matching classes.</p>;
     return filtered.map(sc => (
       <ClassResultsCard
@@ -272,40 +286,40 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
         </Button>
       </div>
 
-      {/* Tabs */}
-      <Tabs defaultValue="all">
-        <TabsList>
-          <TabsTrigger value="all">All Classes</TabsTrigger>
-          <TabsTrigger value="byDay">By Day</TabsTrigger>
-          <TabsTrigger value="byArena">By Arena</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="all" className="space-y-2 mt-4">
-          {renderClassCards(scheduledClasses)}
-        </TabsContent>
-
-        <TabsContent value="byDay" className="space-y-6 mt-4">
-          {byDay.map((group, i) => (
-            <div key={i}>
-              <h3 className="font-semibold text-sm mb-2 text-muted-foreground">{group.label}</h3>
-              <div className="space-y-2">
-                {renderClassCards(group.classes)}
-              </div>
+      {/* Filters, like the Scoring Portal list */}
+      {(() => {
+        const allRows = Object.values(lineMap).flat().map((l) => l.row);
+        const visible = filterClasses(scheduledClasses);
+        const selectClass = (on) => `mt-1 h-9 rounded-lg border px-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/40 ${on ? 'border-primary bg-primary/10 font-medium' : 'bg-background'}`;
+        const pick = (name, label, options) => (
+          <label key={name} className="flex flex-col text-xs font-medium text-muted-foreground">
+            {label}
+            <select className={selectClass(filters[name])} value={filters[name]} onChange={(e) => setFilter(name, e.target.value)}>
+              <option value="">All</option>
+              {options.map((o) => (Array.isArray(o) ? <option key={o[0]} value={o[0]}>{o[1]}</option> : <option key={o} value={o}>{o}</option>))}
+            </select>
+          </label>
+        );
+        return (
+          <>
+            <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-muted/30 p-3">
+              {pick('discipline', 'Discipline', uniq(allRows.map((r) => r.disciplineName)))}
+              {pick('division', 'Division', uniq(allRows.map((r) => r.divisionName)))}
+              {pick('judge', 'Judge', uniq(allRows.map((r) => r.judgeName)))}
+              {pick('day', 'Day', uniq(scheduledClasses.map((c) => c.dayLabel)))}
+              {pick('arena', 'Arena', uniq(scheduledClasses.map((c) => c.arenaName)))}
+              {pick('status', 'Status', [['pending', 'Pending'], ['in-progress', 'In Progress'], ['final', 'Final'], ['public', 'Public']])}
+              {anyFilter && <button type="button" className="pb-2 text-xs text-primary underline" onClick={() => setFilters({ discipline: '', division: '', judge: '', day: '', arena: '', status: '' })}>Clear filters</button>}
+              <span className="ml-auto pb-2 text-xs text-muted-foreground">Showing {visible.length} of {scheduledClasses.length}</span>
             </div>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="byArena" className="space-y-6 mt-4">
-          {byArena.map((group, i) => (
-            <div key={i}>
-              <h3 className="font-semibold text-sm mb-2 text-muted-foreground">{group.label}</h3>
-              <div className="space-y-2">
-                {renderClassCards(group.classes)}
-              </div>
+            <div className="hidden items-center gap-3 px-4 text-xs font-semibold text-muted-foreground md:flex">
+              <span className="w-4" /><span className="w-10">Class #</span><span className="flex-1">Class</span>
+              <span className="w-28">Day</span><span className="w-24">Arena</span><span className="w-28">Judges done</span><span className="w-16">Public</span><span className="w-20">Status</span>
             </div>
-          ))}
-        </TabsContent>
-      </Tabs>
+            <div className="space-y-2">{renderClassCards(visible)}</div>
+          </>
+        );
+      })()}
     </div>
   );
 };
