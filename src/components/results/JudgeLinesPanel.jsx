@@ -57,7 +57,7 @@ const ClassViews = ({ showId, lines, book, saved }) => {
   );
 };
 
-const JudgeLinesPanel = ({ showId, lines, saved, liveKeys, photos, files, onFiles, isFinal, rows, book, show, onSaved }) => {
+const JudgeLinesPanel = ({ showId, lines, saved, liveKeys, photos, files, onFiles, isFinal, rows, book, show, onSaved, focusKey = '' }) => {
   const { user } = useAuth();
   const { toast } = useToast();
   const [busyKey, setBusyKey] = useState(null);
@@ -113,7 +113,8 @@ const JudgeLinesPanel = ({ showId, lines, saved, liveKeys, photos, files, onFile
           const paper = source === 'typed' || source === 'waiting';
           const photo = photos[line.key];
           return (
-            <div key={line.key} className="space-y-1.5 rounded border bg-muted/20 p-2">
+            <div key={line.key} ref={line.key === focusKey ? (el) => el?.scrollIntoView({ block: 'center' }) : undefined}
+              className={`space-y-1.5 rounded border bg-muted/20 p-2 ${line.key === focusKey ? 'ring-2 ring-primary' : ''}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium">{line.title}{line.group ? ` · ${line.group}` : ''}</span>
                 <Badge className={`text-[10px] ${color}`}>{label}</Badge>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { classKeysOf, postState } from './scoringPosting';
+import { classKeysOf, postState, autoPostPlan } from './scoringPosting';
 
 const row = (key, judge, go = 0) => ({ key, associationId: 'AQHA', disciplineName: 'Reining', divisionName: 'Amateur', goNumber: go, judgeName: judge });
 
@@ -20,5 +20,14 @@ describe('scoring posting', () => {
     expect(postState(['a1', 'a2'], { a1: { posted_at: 'x' }, a2: { posted_at: 'x' } }).state).toBe('posted');
     // one judge re-completed after posting: needs posting again
     expect(postState(['a1', 'a2'], { a1: { posted_at: 'x' }, a2: {} }).state).toBe('ready');
+  });
+
+  it('auto-post counts a photo as sent', () => {
+    expect(autoPostPlan(['a', 'b'], [{ sheet_key: 'a' }], []).ready).toBe(false);
+    const plan = autoPostPlan(['a', 'b'], [{ sheet_key: 'a' }], ['b']);
+    expect(plan).toEqual({ ready: true, only: ['a'], alreadyPosted: false });
+    expect(autoPostPlan(['a', 'b'], [{ sheet_key: 'a', posted_at: 'x' }], ['b']).alreadyPosted).toBe(true);
+    expect(autoPostPlan(['a'], [], ['a'])).toEqual({ ready: true, only: [], alreadyPosted: false });
+    expect(autoPostPlan([], [], []).ready).toBe(false);
   });
 });

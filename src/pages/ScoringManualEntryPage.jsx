@@ -13,6 +13,7 @@ import { postScoredSheet, resolvePosterIdentity } from '@/lib/postedScoreSheets'
 import { matchQrToRows } from '@/lib/manualResults';
 import { isRowFinal } from '@/lib/resultsJudges';
 import JudgePlacingsEditor from '@/components/results/JudgePlacingsEditor';
+import { autoPostIfReady } from '@/lib/scoringPosting';
 
 /**
  * Type one judge's results from the paper score sheet. Opened from the Scoring Portal
@@ -58,6 +59,8 @@ const ScoringManualEntryPage = () => {
       const poster = await resolvePosterIdentity(user);
       const posted = await postScoredSheet(file, qr, user.id, Date.now(), poster);
       setQr((q) => ({ ...q, posted_sheet_path: posted.path, posted_at: posted.postedAt }));
+      // A judge with only a photo still counts as sent for Auto-post.
+      if (line) await autoPostIfReady(showId, line.key, { rows, book, show });
       toast({ title: 'Photo uploaded' });
     } catch (e) {
       toast({ title: 'Could not upload the photo', description: e.message, variant: 'destructive' });

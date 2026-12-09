@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseScore, buildManualResults, rowsFromResults, matchQrToRows, photosForClass, isManualResult, photoIdsForJudges } from './manualResults';
+import { parseScore, buildManualResults, rowsFromResults, matchQrToRows, photosForClass, isManualResult, photoIdsForJudges, lineForScoresheet } from './manualResults';
 
 const row = (backNumber, value = '', extra = {}) => ({ backNumber, value, dq: false, placing: '', ...extra });
 
@@ -53,5 +53,15 @@ describe('manual results', () => {
     const photos = [photo(1, 'test 1', 'Amateur'), photo(2, 'test 2', 'Amateur'), photo(3, 'test 1', 'Open'), photo(4, 'nobody', 'Amateur')];
     expect(photoIdsForJudges(photos, rows, [rows[0], rows[1]])).toEqual([1, 2]);
     expect(photoIdsForJudges(photos, rows, [])).toEqual([]);
+  });
+
+  it('finds the portal line of a score sheet', () => {
+    const line = (key, judgeName, goNumber) => ({ key, judgeName, goNumber, disciplineName: 'Reining', divisionName: 'Amateur', associationId: 'AQHA' });
+    const rows = [line('a', 'test 1', 1), line('b', 'test 1', 2), line('c', 'test 2', 1)];
+    const sheet = { disciplineName: 'Reining', divisionName: 'Amateur', associationId: 'AQHA', judgeName: 'test 2' };
+    expect(lineForScoresheet(sheet, rows).key).toBe('c');
+    expect(lineForScoresheet({ ...sheet, judgeName: 'test 1' }, rows)).toBeNull();
+    expect(lineForScoresheet({ ...sheet, judgeName: 'test 1', goNumber: 2 }, rows).key).toBe('b');
+    expect(lineForScoresheet({ ...sheet, judgeName: 'nobody' }, rows)).toBeNull();
   });
 });

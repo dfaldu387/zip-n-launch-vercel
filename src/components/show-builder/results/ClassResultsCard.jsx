@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,8 +84,10 @@ const ScoreSheetsPanel = ({ result, classId, onChange, showId, isFinal }) => {
   );
 };
 
-export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabel, showId, lines = [], saved = {}, liveKeys, photos, rows, book, show, onSaved, onFinal, onReopen, busy }) => {
-  const [isOpen, setIsOpen] = useState(false);
+export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabel, showId, lines = [], saved = {}, liveKeys, photos, rows, book, show, onSaved, onFinal, onReopen, busy, focusKey = '' }) => {
+  const [isOpen, setIsOpen] = useState(!!focusKey);
+  // The judge lines load after the page: open the class when its line is found.
+  useEffect(() => { if (focusKey) setIsOpen(true); }, [focusKey]);
   const statusConfig = STATUS_CONFIG[result.status] || STATUS_CONFIG.pending;
 
   const typedHere = result.entries?.some(hasEntryData);
@@ -172,7 +174,7 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
 
           {hasJudges ? (
             <JudgeLinesPanel showId={showId} lines={lines} saved={saved} liveKeys={liveKeys} photos={photos}
-              files={result.scoreSheets || []} isFinal={isFinal} rows={rows} book={book} show={show} onSaved={onSaved}
+              files={result.scoreSheets || []} isFinal={isFinal} focusKey={focusKey} rows={rows} book={book} show={show} onSaved={onSaved}
               onFiles={(scoreSheets) => onChange(classId, { ...result, scoreSheets, updatedAt: new Date().toISOString() })} />
           ) : (
             <ScoreSheetsPanel result={result} classId={classId} onChange={onChange} showId={showId} isFinal={isFinal} />

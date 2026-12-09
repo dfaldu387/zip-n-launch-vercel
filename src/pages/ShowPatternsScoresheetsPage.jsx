@@ -8,6 +8,9 @@ import PatternBookDialogContent from '@/components/customer-portal/PatternBookDi
 import { supabase } from '@/lib/supabaseClient';
 import { syncShowAndBook } from '@/lib/showBookSync';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
+import { useToast } from '@/components/ui/use-toast';
+import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
+import { lineForScoresheet } from '@/lib/manualResults';
 
 // The link is stored on the BOOK (see ShowWorkspacePage): linkedShowProjectId is
 // the workspace's own link, linkedProjectId is what the Pattern Book Builder's
@@ -27,6 +30,8 @@ const ShowPatternsScoresheetsPage = () => {
   const { showId } = useParams();
   const navigate = useNavigate();
   const { user, profile } = useAuth();
+  const { toast } = useToast();
+  const { rows } = useShowScoringClasses(showId);
   const [isLoading, setIsLoading] = useState(true);
   const [show, setShow] = useState(null);
   const [book, setBook] = useState(null);
@@ -67,6 +72,16 @@ const ShowPatternsScoresheetsPage = () => {
   }, [user, showId]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Opens the judge line of this score sheet in Results Entry, where the sheet is uploaded and placings are typed.
+  const openResults = useCallback((sheet) => {
+    const line = lineForScoresheet(sheet, rows);
+    if (!line) {
+      toast({ title: 'No judge line found for this score sheet', description: 'Assign a judge to the class in the Schedule, then try again.', variant: 'destructive' });
+      return;
+    }
+    navigate(`/horse-show-manager/results-management/${showId}?key=${encodeURIComponent(line.key)}`);
+  }, [rows, navigate, showId, toast]);
 
   const showName = show?.project_name || 'Show';
 
@@ -118,6 +133,7 @@ const ShowPatternsScoresheetsPage = () => {
               associationsData={associationsData}
               onClose={backToShow}
               onRefresh={load}
+              onOpenResults={openResults}
             />
           )}
         </div>

@@ -142,3 +142,19 @@ export const photoIdsForJudges = (photos, rows, judges) => {
     .filter((p) => { const found = matchQrToRows(p, rows); return found.length === 1 && keys.has(found[0].key); })
     .map((p) => p.id);
 };
+
+/**
+ * The portal line of one Patterns & Scoresheets score sheet, or null when it is not exactly one line
+ * (no judge assigned, or the same class and judge twice). The go number tells two goes apart.
+ */
+export const lineForScoresheet = (sheet, rows) => {
+  const fits = matchQrToRows({
+    class_name: sheet?.disciplineName,
+    division: sheet?.divisionName,
+    judge_name: sheet?.judgeName,
+    association: sheet?.associationId,
+    show_date: sheet?.classDate,
+  }, rows);
+  const byGo = sheet?.goNumber ? fits.filter((r) => (r.goNumber || 0) === Number(sheet.goNumber)) : fits;
+  return byGo.length === 1 ? byGo[0] : null;
+};

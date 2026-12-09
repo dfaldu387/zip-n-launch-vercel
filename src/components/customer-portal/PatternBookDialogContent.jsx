@@ -9,7 +9,7 @@ import { format } from 'date-fns';
 import {
     Archive, Check, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp, Download,
     Edit, Eye, FileText, Folder, GripVertical, LayoutGrid, Loader2, Lock,
-    MoreVertical, PlusCircle, Printer, Share2, Trash2, Users, X,
+    MoreVertical, PlusCircle, Printer, Share2, Trash2, Trophy, Users, X,
 } from 'lucide-react';
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -80,7 +80,7 @@ const SortableRow = ({ id, children }) => {
     return children({ setNodeRef, style, handleProps: { ...attributes, ...listeners } });
 };
 
-const PatternBookDialogContent = ({ project, profile, user, associationsData, onClose, onRefresh, initialTab = 'patternBook' }) => {
+const PatternBookDialogContent = ({ project, profile, user, associationsData, onClose, onRefresh, onOpenResults, initialTab = 'patternBook' }) => {
     const [activeTab, setActiveTab] = useState(initialTab);
     const [activeSubTab, setActiveSubTab] = useState('patterns');
     const [patterns, setPatterns] = useState([]);
@@ -6525,6 +6525,19 @@ const PatternBookDialogContent = ({ project, profile, user, associationsData, on
                                                             </div>
                                                         </div>
                                                         <div className="flex items-center gap-2 shrink-0">
+                                                            {onOpenResults && (
+                                                                <Button
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    title="Upload or enter results"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        onOpenResults(scoresheet);
+                                                                    }}
+                                                                >
+                                                                    <Trophy className="h-4 w-4 mr-1" /> Results
+                                                                </Button>
+                                                            )}
                                                             <Button
                                                                 variant="ghost"
                                                                 size="icon"

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -20,6 +21,9 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [dirty, setDirty] = useState(false);
   const { toast } = useToast();
+  // ?key= comes from Patterns & Scoresheets: open that judge line.
+  const [searchParams] = useSearchParams();
+  const focusKey = searchParams.get('key') || '';
 
   // Judges and what each one has sent: tablet or typed placings, and photos from the QR code.
   const { rows, book, show: scoringShow } = useShowScoringClasses(show?.id);
@@ -196,6 +200,7 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
         onFinal={() => setFinal(sc, true)}
         onReopen={() => setFinal(sc, false)}
         busy={busyId === sc.itemId || isSaving}
+        focusKey={(lineMap[sc.itemId] || []).some((l) => l.key === focusKey) ? focusKey : ''}
         arenaName={sc.arenaName}
         dayLabel={sc.dayLabel}
       />

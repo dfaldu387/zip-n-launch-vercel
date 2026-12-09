@@ -5,7 +5,7 @@ import { loadClassData, sheetForJudge } from '@/lib/classSheetData';
 import { publicSheetOf } from '@/lib/classSheetRows';
 import { classNumbersShown } from '@/lib/showBillUtils';
 import { getScheduledClasses } from '@/lib/resultsUtils';
-import { photoIdsForJudges } from '@/lib/manualResults';
+import { photoIdsForJudges, matchQrToRows } from '@/lib/manualResults';
 
 export const sameClass = (a, b) => a.associationId === b.associationId && a.disciplineName === b.disciplineName
   && a.divisionName === b.divisionName && (a.goNumber || 0) === (b.goNumber || 0);
@@ -121,22 +121,44 @@ export const saveAutoPost = (showId, on) => supabase.from('scoring_show_settings
   .upsert({ show_id: String(showId), auto_post: !!on, updated_at: new Date().toISOString() }, { onConflict: 'show_id' });
 
 /**
- * Called right after a judge completes (or re-saves) a class. Posts it when every judge is done
- * and Auto-post is on. A class that is already posted gets its public copy refreshed.
- * Never throws: a posting problem must not break completing the class.
+ * What auto-post does for one class. keys = every judge's sheet key; saved = result rows ({ sheet_key, posted_at });
+ * photoKeys = judges with an uploaded score sheet photo. A judge has "sent" something with results or a photo.
+ *   ready = every judge has sent something, only = judges whose placings go public, alreadyPosted = refresh without asking the setting.
+ */
+export const autoPostPlan = (keys, saved, photoKeys) => {
+  const withResults = keys.filter((k) => (saved || []).some((d) => d.sheet_key === k));
+  const sent = keys.filter((k) => withResults.includes(k) || (photoKeys || []).includes(k));
+  const ready = keys.length > 0 && sent.length === keys.length;
+  const alreadyPosted = withResults.length > 0 && (saved || []).filter((d) => keys.includes(d.sheet_key)).every((d) => d.posted_at);
+  return { ready, only: withResults, alreadyPosted };
+};
+
+/**
+ * Called right after a judge completes (or re-saves) a class, or a score sheet photo is uploaded. Publishes the class
+ * when every judge has sent results or a photo and Auto-post is on. A class that is already posted gets its public
+ * copy refreshed. Never throws: a posting problem must not break completing the class.
  */
 export const autoPostIfReady = async (showId, sheetKey, { rows, book, show }) => {
   try {
     const row = (rows || []).find((r) => r.key === sheetKey);
     if (!row) return false;
     const keys = classKeysOf(rows, row);
-    const { data, error } = await supabase.from('scoring_class_results').select('sheet_key, posted_at').eq('show_id', String(showId)).in('sheet_key', keys);
-    if (error || (data || []).length !== keys.length) return false;
-    if (!data.every((d) => d.posted_at)) {
+    const [saved, photos] = await Promise.all([
+      supabase.from('scoring_class_results').select('sheet_key, posted_at').eq('show_id', String(showId)).in('sheet_key', keys),
+      supabase.rpc('list_posted_score_sheets', { p_project_id: showId }),
+    ]);
+    if (saved.error) return false;
+    const photoKeys = (photos.data?.sheets || []).flatMap((p) => {
+      const found = matchQrToRows(p, rows);
+      return found.length === 1 && keys.includes(found[0].key) ? [found[0].key] : [];
+    });
+    const plan = autoPostPlan(keys, saved.data || [], photoKeys);
+    if (!plan.ready) return false;
+    if (!plan.alreadyPosted) {
       const setting = await loadAutoPost(showId);
       if (!setting.ok || !setting.on) return false;
     }
-    const result = await setClassPosted(showId, { rows, row, book, show }, true);
+    const result = await setClassPosted(showId, { rows, row, book, show, only: plan.only }, true);
     return !result.error;
   } catch {
     return false;
