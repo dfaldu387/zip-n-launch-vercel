@@ -131,3 +131,14 @@ export const photosForClass = (photos, info, judges) => (judges || []).map((j) =
     && (!dayOf(p.show_date) || !dayOf(info.date) || dayOf(p.show_date) === dayOf(info.date)));
   return fits.sort((a, b) => String(b.posted_at || '').localeCompare(String(a.posted_at || '')))[0] || null;
 });
+
+/**
+ * The ids of the uploaded photos that belong to the judges of one class. A photo counts only
+ * when it points at exactly one portal line, the same rule the Results Entry page uses to show it.
+ */
+export const photoIdsForJudges = (photos, rows, judges) => {
+  const keys = new Set((judges || []).map((j) => j.key));
+  return (photos || [])
+    .filter((p) => { const found = matchQrToRows(p, rows); return found.length === 1 && keys.has(found[0].key); })
+    .map((p) => p.id);
+};

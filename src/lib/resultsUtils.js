@@ -136,6 +136,17 @@ export function hasEntryData(entry) {
 }
 
 /**
+ * Score sheet files of the classes marked Final, for the public Results page.
+ * Returns [{ classNumber, className, files: [{ id, path, judgeTitle, fileName }] }].
+ */
+export function finalScoreSheetFiles(classResults) {
+  return Object.values(classResults || {})
+    .filter((r) => r?.status === 'final' && (r.scoreSheets || []).length > 0)
+    .sort((a, b) => (a.classNumber || 0) - (b.classNumber || 0))
+    .map((r) => ({ classNumber: r.classNumber, className: r.className, files: r.scoreSheets }));
+}
+
+/**
  * Compute stats from classResults.
  */
 export function getResultsStats(classResults, scheduledClasses = null) {

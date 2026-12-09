@@ -92,6 +92,7 @@ const JudgeLinesPanel = ({ showId, lines, saved, liveKeys, photos, files, onFile
     <div key={f.id} className="flex items-center gap-2 text-xs">
       <FileText className="h-3.5 w-3.5 text-muted-foreground" />
       <button type="button" className="truncate text-primary hover:underline" onClick={() => openLink(resultsScoreSheetLink(f.path))}>{f.fileName}</button>
+      <Badge className={`text-[10px] ${isFinal ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}`}>{isFinal ? 'Public' : 'Waiting for approval'}</Badge>
       {!isFinal && (
         <Button type="button" variant="ghost" size="icon" className="ml-auto h-5 w-5" onClick={() => removeFile(f)} aria-label="Remove file">
           <Trash2 className="h-3 w-3 text-muted-foreground" />
@@ -121,6 +122,11 @@ const JudgeLinesPanel = ({ showId, lines, saved, liveKeys, photos, files, onFile
                   <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => openLink(resolvePostedSheetLink(photo))}>
                     <Eye className="mr-1 h-3 w-3" /> QR photo
                   </Button>
+                )}
+                {photo && (
+                  <Badge className={`text-[10px] ${photo.public_ok === false ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}`}>
+                    {photo.public_ok === false ? 'Waiting for approval' : 'Public'}
+                  </Badge>
                 )}
                 {paper && !isFinal && (
                   <>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getResultsStats, hasEntryData } from './resultsUtils';
+import { getResultsStats, hasEntryData, finalScoreSheetFiles } from './resultsUtils';
 
 describe('getResultsStats with the schedule', () => {
     const scheduled = [{ itemId: 'a' }, { itemId: 'b' }, { itemId: 'c' }];
@@ -30,4 +30,17 @@ describe('hasEntryData', () => {
     it('drops a blank row', () => {
         expect(hasEntryData({ placing: 1, riderName: ' ', horseName: '', score: null, time: null, backNumber: '' })).toBe(false);
     });
+});
+
+describe('finalScoreSheetFiles', () => {
+  it('lists the files of Final classes only', () => {
+    const file = (id) => ({ id, path: `u/s/results-score-sheets/${id}.jpg`, judgeTitle: 'Judge A' });
+    const out = finalScoreSheetFiles({
+      a: { classNumber: 2, className: 'Reining', status: 'final', scoreSheets: [file('1')] },
+      b: { classNumber: 1, className: 'Trail', status: 'in-progress', scoreSheets: [file('2')] },
+      c: { classNumber: 3, className: 'Pleasure', status: 'final', scoreSheets: [] },
+    });
+    expect(out.map((c) => c.className)).toEqual(['Reining']);
+    expect(finalScoreSheetFiles(undefined)).toEqual([]);
+  });
 });

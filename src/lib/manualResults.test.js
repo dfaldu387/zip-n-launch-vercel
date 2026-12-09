@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseScore, buildManualResults, rowsFromResults, matchQrToRows, photosForClass, isManualResult } from './manualResults';
+import { parseScore, buildManualResults, rowsFromResults, matchQrToRows, photosForClass, isManualResult, photoIdsForJudges } from './manualResults';
 
 const row = (backNumber, value = '', extra = {}) => ({ backNumber, value, dq: false, placing: '', ...extra });
 
@@ -44,5 +44,14 @@ describe('manual results', () => {
     const photo = (id, judge_name, posted_at) => ({ id, class_name: 'Reining', division: 'Amateur', judge_name, posted_at });
     const found = photosForClass([photo(1, 'test 1', '2026-12-01'), photo(2, 'test 1', '2026-12-02')], { discipline: 'Reining', division: 'Amateur' }, [{ judgeName: 'test 1' }, { judgeName: 'test 2' }]);
     expect(found.map((p) => p?.id || null)).toEqual([2, null]);
+  });
+
+  it('picks the photos of one class only', () => {
+    const line = (key, judgeName, divisionName) => ({ key, judgeName, divisionName, disciplineName: 'Reining', associationId: 'AQHA' });
+    const rows = [line('a', 'test 1', 'Amateur'), line('b', 'test 2', 'Amateur'), line('c', 'test 1', 'Open')];
+    const photo = (id, judge_name, division) => ({ id, class_name: 'Reining', division, judge_name });
+    const photos = [photo(1, 'test 1', 'Amateur'), photo(2, 'test 2', 'Amateur'), photo(3, 'test 1', 'Open'), photo(4, 'nobody', 'Amateur')];
+    expect(photoIdsForJudges(photos, rows, [rows[0], rows[1]])).toEqual([1, 2]);
+    expect(photoIdsForJudges(photos, rows, [])).toEqual([]);
   });
 });

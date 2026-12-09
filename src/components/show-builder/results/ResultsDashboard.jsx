@@ -11,7 +11,7 @@ import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import { useToast } from '@/components/ui/use-toast';
 import { judgeLinesByClass, classKeyOf, unfinishedJudges } from '@/lib/resultsJudges';
 import { matchQrToRows } from '@/lib/manualResults';
-import { setClassPosted, loadAutoPost, saveAutoPost, addMissingDayArena } from '@/lib/scoringPosting';
+import { setClassPosted, setClassPhotosPublic, loadAutoPost, saveAutoPost, addMissingDayArena } from '@/lib/scoringPosting';
 
 export const ResultsDashboard = ({ show, onSave, isSaving }) => {
   const pd = show?.project_data || {};
@@ -135,7 +135,11 @@ export const ResultsDashboard = ({ show, onSave, isSaving }) => {
     const only = lines.filter((l) => saved[l.key]).map((l) => l.key);
     const classes = new Map(lines.map((l) => [classKeyOf(l.row), l.row]));
     for (const row of classes.values()) {
-      if (on && !lines.some((l) => saved[l.key] && classKeyOf(l.row) === classKeyOf(row))) continue;
+      if (on && !lines.some((l) => saved[l.key] && classKeyOf(l.row) === classKeyOf(row))) {
+        // No judge sent placings, but a photo may have arrived: it still becomes public.
+        await setClassPhotosPublic(show.id, { rows, row }, true);
+        continue;
+      }
       const { error } = await setClassPosted(show.id, { rows, row, book, show: scoringShow, only: on ? only : undefined }, on);
       if (error) {
         toast({ title: on ? 'Saved as Final, but not published' : 'Reopened, but still public', description: error.message, variant: 'destructive' });

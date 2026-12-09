@@ -10,7 +10,8 @@ import { supabase } from '@/lib/supabaseClient';
 import { useToast } from '@/components/ui/use-toast';
 import { resolvePostedSheetLink } from '@/lib/postedScoreSheets';
 import PublicPlacingsTable from '@/components/results/PublicPlacingsTable';
-import { hasEntryData } from '@/lib/resultsUtils';
+import { hasEntryData, finalScoreSheetFiles } from '@/lib/resultsUtils';
+import { resultsScoreSheetLink } from '@/lib/resultsScoreSheetFiles';
 import PublicClassResults from '@/components/scoring/PublicClassResults';
 
 /**
@@ -138,6 +139,21 @@ const ShowResultsPage = () => {
             .sort((a, b) => (a.classNumber || 0) - (b.classNumber || 0));
     }, [published, project]);
 
+    // Score sheet files uploaded in Results Entry: public only for classes marked Final.
+    const finalFiles = useMemo(
+        () => (published ? finalScoreSheetFiles(project?.project_data?.results?.classResults) : []),
+        [published, project],
+    );
+
+    const openFile = async (file) => {
+        const link = await resultsScoreSheetLink(file.path);
+        if (!link) {
+            toast({ title: 'Could not open that sheet', description: 'Please try again in a moment.', variant: 'destructive' });
+            return;
+        }
+        window.open(link, '_blank', 'noopener');
+    };
+
     // Sheets posted since the private bucket went in have no permanent address, so
     // the link is fetched on click and expires afterwards. Older ones still carry
     // their original public address and open straight from it.
@@ -197,7 +213,7 @@ const ShowResultsPage = () => {
                         </Card>
                     )}
 
-                    {status === 'ready' && sheets.length === 0 && finalResults.length === 0 && classSheets.length === 0 && (
+                    {status === 'ready' && sheets.length === 0 && finalResults.length === 0 && classSheets.length === 0 && finalFiles.length === 0 && (
                         <Card>
                             <CardContent className="py-12 text-center space-y-3">
                                 <FileText className="h-10 w-10 mx-auto text-muted-foreground opacity-40" />
@@ -236,6 +252,30 @@ const ShowResultsPage = () => {
                                             {result.scoringType === 'scored' && <Badge variant="outline" className="text-[10px]">Scored</Badge>}
                                         </div>
                                         <PublicPlacingsTable result={result} />
+                                    </div>
+                                ))}
+                            </CardContent>
+                        </Card>
+                    )}
+
+                    {status === 'ready' && finalFiles.length > 0 && (
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Score Sheets</CardTitle>
+                                <CardDescription>Score sheets from the show office</CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-3">
+                                {finalFiles.map((c, idx) => (
+                                    <div key={idx} className="flex flex-wrap items-center gap-2">
+                                        <span className="text-sm font-medium">
+                                            {classNumbersShown(project?.project_data) && c.classNumber != null ? `#${c.classNumber} ` : ''}{c.className}
+                                        </span>
+                                        <div className="flex-1" />
+                                        {c.files.map((f) => (
+                                            <Button key={f.id} size="sm" variant="outline" onClick={() => openFile(f)}>
+                                                <Eye className="h-4 w-4 mr-1" /> {f.judgeTitle || 'Score sheet'}
+                                            </Button>
+                                        ))}
                                     </div>
                                 ))}
                             </CardContent>

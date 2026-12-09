@@ -5,6 +5,7 @@ import { loadClassData, sheetForJudge } from '@/lib/classSheetData';
 import { publicSheetOf } from '@/lib/classSheetRows';
 import { classNumbersShown } from '@/lib/showBillUtils';
 import { getScheduledClasses } from '@/lib/resultsUtils';
+import { photoIdsForJudges } from '@/lib/manualResults';
 
 export const sameClass = (a, b) => a.associationId === b.associationId && a.disciplineName === b.disciplineName
   && a.divisionName === b.divisionName && (a.goNumber || 0) === (b.goNumber || 0);
@@ -23,6 +24,23 @@ export const postState = (keys, byKey) => {
 };
 
 /**
+ * Approve (on = true) or hide the score sheet photos of one class. A photo uploaded by QR code stays
+ * private until its class is posted or marked Final. Returns { error }; never throws.
+ */
+export const setClassPhotosPublic = async (showId, { rows, row }, on) => {
+  try {
+    const { data, error } = await supabase.rpc('list_posted_score_sheets', { p_project_id: showId });
+    if (error) return { error };
+    const judges = rows.filter((r) => sameClass(r, row));
+    const ids = photoIdsForJudges(data?.sheets || [], rows, judges);
+    if (ids.length === 0) return { error: null };
+    return await supabase.from('score_sheet_qr_codes').update({ public_ok: !!on }).in('id', ids);
+  } catch (error) {
+    return { error };
+  }
+};
+
+/**
  * Post (on = true) or unpost a class. Posting also saves each judge's public copy of the
  * sheet, which is the only thing the public Results page reads. Returns { error }.
  * ctx = { rows, row, book, show, only }. only = the judge keys to publish (Results Entry approves
@@ -32,6 +50,9 @@ export const setClassPosted = async (showId, { rows, row, book, show, only }, on
   const judges = rows.filter((r) => sameClass(r, row));
   const keys = judges.map((r) => r.key);
   const table = () => supabase.from('scoring_class_results');
+  // Photos follow the class. If the photo column is not there yet (SQL not run), posting still works.
+  const photos = await setClassPhotosPublic(showId, { rows, row }, on);
+  if (photos.error) console.warn('Could not update the score sheet photos:', photos.error.message);
   if (!on) return table().update({ posted_at: null, public_sheet: null }).eq('show_id', String(showId)).in('sheet_key', keys);
   try {
     const data = await loadClassData(showId, judges, book);
