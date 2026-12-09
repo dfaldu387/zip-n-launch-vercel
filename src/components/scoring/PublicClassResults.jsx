@@ -4,11 +4,12 @@ import { ChevronDown, ChevronRight, Eye, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatSheetDate } from '@/lib/scoringSheetInfo';
-import { judgeTitle, groupPublicClasses, backNumbersOf } from '@/lib/classSheetRows';
+import { ordinal } from '@/lib/scoreMath';
+import { judgeTitle, groupPublicClasses, backNumbersOf, sortLines } from '@/lib/classSheetRows';
 import { photosForClass } from '@/lib/manualResults';
 import { filesForClass } from '@/lib/resultsUtils';
 import PublicPlacingsTable from '@/components/results/PublicPlacingsTable';
-import { ScoreTable, PlacingsTable, BackCompare, ClassSummary } from '@/components/scoring/ClassSheetTables';
+import { ScoreTable, PlacingsTable, BackCompare, ClassSummary, BackSearchBar, sheetsForBack, linesForBack } from '@/components/scoring/ClassSheetTables';
 
 const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
@@ -58,11 +59,12 @@ export const ClassBody = ({ judges, sheets, judgeFilter, backSearch = '', photos
           )}
         </div>
       )}
-      {view === 'placings' && <PlacingsTable judges={judges} sheets={sheets} />}
+      {hasSheets && <BackSearchBar value={back} onChange={setBack} sheets={sheets} />}
+      {view === 'placings' && <PlacingsTable judges={judges} sheets={sheetsForBack(sheets, back)} filtered={!!back.trim()} />}
       {view === 'sheets' && shown.map(({ j, i, s }) => (
         <div key={j.key} className="mt-4">
           <h3 className="text-base font-semibold">{judgeTitle(i, j.judgeName)}</h3>
-          <ScoreTable sheet={s} sortBy={sortBy} withDescriptions={i === shown[shown.length - 1].i} hideNotes={hideNotes} />
+          <ScoreTable sheet={s} lines={sortLines(linesForBack(s.lines, back), sortBy)} withDescriptions={i === shown[shown.length - 1].i} hideNotes={hideNotes} />
         </div>
       ))}
       {view === 'backs' && <BackCompare judges={judges} sheets={sheets} value={back} onChange={setBack} hideNotes={hideNotes} />}
@@ -104,6 +106,23 @@ const PublicClassResults = ({ publicSheets, photos = [], onOpenPhoto, fileClasse
       || backNumbersOf(c.sheets).some((b) => b.toLowerCase() === needle);
   });
 
+  // Back number typed in the search box: which classes is that horse in, and where did it place?
+  const horseClasses = needle
+    ? classes.flatMap((c) => {
+        if (c.legacy) return [];
+        const places = c.sheets.map((sh, i) => ({ judge: c.judges[i], line: sh.lines.find((l) => String(l.backNumber).toLowerCase() === needle) })).filter((x) => x.line);
+        return places.length ? [{ c, places }] : [];
+      })
+    : [];
+  const classLabel = (c) => `${c.info.association} ${c.info.discipline} · ${c.info.division}${c.info.go ? ` (Go ${c.info.go})` : ''}`;
+  const openClass = (c) => {
+    // The filters could hide the class, so clear them before opening it.
+    setDiscipline(''); setDivision(''); setJudge(''); setDay(''); setArena('');
+    setOpen(c.classKey);
+    setTimeout(() => document.getElementById(`class-${c.classKey}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
+  };
+  const placeText = (line) => (line.placing ? ordinal(line.placing) : line.status === 'no_time' ? 'NT' : line.status === 'dq' ? 'DQ' : '—');
+
   const select = (value, set, all, options) => (
     <select value={value} onChange={(e) => set(e.target.value)} className="rounded-md border bg-background px-3 py-2 text-sm">
       <option value="">{all}</option>
@@ -134,13 +153,26 @@ const PublicClassResults = ({ publicSheets, photos = [], onOpenPhoto, fileClasse
           {select(division, setDivision, 'All divisions', uniq(classes.map((c) => c.info.division)))}
           {select(judge, setJudge, 'All judges', uniq(classes.flatMap((c) => c.judges.map((j) => j.judgeName))))}
         </div>
+        {horseClasses.length > 0 && (
+          <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">
+            <p className="mb-2 text-sm font-semibold">Back # {search.trim()} is in {horseClasses.length} class{horseClasses.length === 1 ? '' : 'es'}</p>
+            <div className="flex flex-wrap gap-2">
+              {horseClasses.map(({ c, places }) => (
+                <button key={c.classKey} type="button" onClick={() => openClass(c)} className="rounded-md border bg-background px-2.5 py-1.5 text-left text-xs hover:bg-muted">
+                  <span className="block font-medium">{c.info.classNumber != null ? `#${c.info.classNumber} ` : ''}{classLabel(c)}</span>
+                  <span className="block text-muted-foreground">{places.map((x, i) => `${places.length > 1 ? `${judgeTitle(c.judges.indexOf(x.judge), x.judge.judgeName)}: ` : 'Placed '}${placeText(x.line)}`).join(' · ')}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <p className="text-sm text-muted-foreground">{visible.length} of {classes.length} class{classes.length === 1 ? '' : 'es'}</p>
 
         {visible.map((c) => {
           const isOpen = open === c.classKey;
           const Icon = isOpen ? ChevronDown : ChevronRight;
           return (
-            <div key={c.classKey} className="rounded-lg border">
+            <div key={c.classKey} id={`class-${c.classKey}`} className="rounded-lg border scroll-mt-4">
               <button type="button" className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted/40" onClick={() => setOpen(isOpen ? null : c.classKey)}>
                 <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
                 {c.info.classNumber != null && <span className="font-mono text-sm text-muted-foreground">#{c.info.classNumber}</span>}

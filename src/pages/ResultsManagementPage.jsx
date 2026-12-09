@@ -13,6 +13,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { stampModuleStatusOnSave, isWizardReadOnly } from '@/lib/moduleStatusService';
 import { updateProjectData } from '@/lib/updateProjectData';
 import { ModuleLockGuard } from '@/components/shared/ModuleLockGuard';
+import ResultsPublishCard from '@/components/results/ResultsPublishCard';
 
 const ResultsManagementPage = () => {
     const { showId } = useParams();
@@ -79,6 +80,30 @@ const ResultsManagementPage = () => {
         }
     };
 
+    // Draft / Published switch for the public Results page. Writes only publicPage.resultsPublished
+    // on the newest saved copy, so it also works while Results Entry itself is locked.
+    const [isPublishing, setIsPublishing] = useState(false);
+    const handlePublish = async (value) => {
+        if (!selectedShow) return;
+        setIsPublishing(true);
+        try {
+            const next = await updateProjectData(supabase, selectedShow.id, (latest) => ({
+                ...latest,
+                publicPage: { ...(latest.publicPage || {}), resultsPublished: value },
+            }));
+            setSelectedShow(prev => ({ ...prev, project_data: next }));
+            setShows(prev => prev.map(s => s.id === selectedShow.id ? { ...s, project_data: next } : s));
+            toast({
+                title: value ? 'Results published' : 'Results set to Draft',
+                description: value ? 'The Results page is open to the public. Classes appear once posted.' : 'The public Results page is closed.',
+            });
+        } catch (error) {
+            toast({ title: 'Could not change the Results status', description: error.message, variant: 'destructive' });
+        } finally {
+            setIsPublishing(false);
+        }
+    };
+
     if (isLoading) {
         return (
             <div className="flex h-screen items-center justify-center">
@@ -104,9 +129,13 @@ const ResultsManagementPage = () => {
                                 <FileText className="h-4 w-4 mr-2" /> Patterns &amp; Scoresheets
                             </Button>
                             <Button variant="outline" size="sm" onClick={() => window.open(`/event-results/${selectedShow.id}`, '_blank')}>
-                                <Trophy className="h-4 w-4 mr-2" /> View public Results page
+                                <Trophy className="h-4 w-4 mr-2" /> View Results
                             </Button>
                         </div>
+                    )}
+
+                    {selectedShow && (
+                        <ResultsPublishCard show={selectedShow} onPublish={handlePublish} busy={isPublishing} />
                     )}
 
                     {!showId && (

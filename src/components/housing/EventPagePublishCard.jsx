@@ -6,6 +6,7 @@ import { Globe, EyeOff, Copy, ExternalLink, Check } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
 import { isEventPagePublished } from '@/lib/publicPage';
+import { isShowPublished } from '@/lib/showPublishing';
 
 // Is the Housing module / Pattern Book live? (same rules the public page uses)
 export const housingIsLive = (pd) => pd?.moduleStatuses?.housing === 'published';
@@ -120,6 +121,11 @@ const EventPagePublishCard = ({ pd, onChange, showId, status, className }) => {
                         label="Pattern Book"
                         note="View Pattern Book button. Set in the Pattern Book Builder."
                         live={patternLive}
+                    />
+                    <StatusRow
+                        label="Results"
+                        note="View Results button and public Results page. Set with the switch at the top of Results Entry."
+                        live={isShowPublished({ status, project_data: pd })}
                     />
                     <StatusRow
                         label="Stalling chart"

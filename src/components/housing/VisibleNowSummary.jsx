@@ -9,6 +9,7 @@ import {
     isEventPagePublished,
 } from '@/lib/publicPage';
 import { patternIsLive } from '@/components/housing/EventPagePublishCard';
+import { isShowPublished } from '@/lib/showPublishing';
 
 const dayOnly = (v) => (typeof v === 'string' ? v.slice(0, 10) : '');
 
@@ -107,6 +108,10 @@ const STATE_STYLES = {
 
 const VisibleNowSummary = ({ pd, showId, status }) => {
     const rows = buildSummaryRows(pd);
+    // Results has its own switch (Results Entry). One line so it is clear what the public sees.
+    rows.push(isShowPublished({ status, project_data: pd })
+        ? { key: 'results', label: 'View Results button', state: 'visible', value: 'Published' }
+        : { key: 'results', label: 'View Results button', state: 'hidden', value: 'Results are a Draft' });
     const visible = rows.filter(r => r.state === 'visible').length;
     const hiddenCount = rows.filter(r => r.state === 'hidden').length;
     const isLive = pd?.moduleStatuses?.housing === 'published';

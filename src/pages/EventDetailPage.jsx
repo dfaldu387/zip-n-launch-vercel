@@ -227,6 +227,8 @@ const EventDetailPage = () => {
             status: project.status === 'Publication' ? 'upcoming' : 'recent',
             pattern_book_id: (patternRec || project).id,
             project: { id: project.id, status: project.status },
+            // Same record the public Results page reads (event.id), so the button and the page agree.
+            resultsLive: isShowPublished(housingRec || project),
             isFromProjects: true,
             association: projectDataObj.associations ? Object.keys(projectDataObj.associations).join(', ') : null,
             projectData: mergedProjectData, // Store full project_data for display
@@ -604,9 +606,9 @@ const EventDetailPage = () => {
     );
   }
 
-  // Completed score sheets are public once the show is published — same rule the
-  // results page itself enforces, so the button and the page can never disagree.
-  const resultsPublished = isShowPublished(event.project);
+  // Results have their own Draft / Published switch (Results Entry). The public Results
+  // page enforces the same rule, so the button and the page can never disagree.
+  const resultsPublished = !!event.resultsLive;
   // Optional scheduled release: if a future Publication Date is set, hold the patterns
   // back until that day (string compare on yyyy-MM-dd is date-correct).
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -758,7 +760,7 @@ const EventDetailPage = () => {
                   {event.isFromProjects && resultsPublished && (
                     <Button asChild className="w-full bg-purple-600 hover:bg-purple-700">
                       <Link to={`/event-results/${event.id}`}>
-                        <Trophy className="h-4 w-4 mr-2" /> Results &amp; Score Sheets
+                        <Trophy className="h-4 w-4 mr-2" /> View Results
                       </Link>
                     </Button>
                   )}
@@ -1339,7 +1341,7 @@ const EventDetailPage = () => {
             </motion.div>
             
             {/* Results - Show finalized results from the Results module */}
-            {event.isFromProjects && projectData?.results?.classResults && (() => {
+            {event.isFromProjects && resultsPublished && projectData?.results?.classResults && (() => {
               const finalResults = Object.values(projectData.results.classResults).filter(r => r.status === 'final' && r.entries?.some(hasEntryData));
               if (finalResults.length === 0) return null;
               return (

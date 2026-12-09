@@ -6,9 +6,9 @@ import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import { formatSheetDate } from '@/lib/scoringSheetInfo';
-import { judgeTitle } from '@/lib/classSheetRows';
+import { judgeTitle, sortLines } from '@/lib/classSheetRows';
 import { loadClassData, sheetForJudge } from '@/lib/classSheetData';
-import { ScoreTable, PlacingsTable, BackCompare, ClassSummary } from '@/components/scoring/ClassSheetTables';
+import { ScoreTable, PlacingsTable, BackCompare, ClassSummary, BackSearchBar, sheetsForBack, linesForBack } from '@/components/scoring/ClassSheetTables';
 
 const classKey = (r) => [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
 
@@ -126,6 +126,7 @@ const ScoringClassSheetPage = () => {
                 </span>
               </div>
 
+              {view === 'sheets' && <div className="mb-3"><BackSearchBar value={compareBack} onChange={setCompareBack} sheets={judges.map(sheetFor)} /></div>}
               {view !== 'sheets' && (() => {
                 const sheets = judges.map(sheetFor);
                 return (
@@ -134,8 +135,9 @@ const ScoringClassSheetPage = () => {
                     <p className="text-sm">
                       {show?.project_name} · {start.associationId} {start.disciplineName} · {start.divisionName}{start.goNumber ? ` (Go ${start.goNumber})` : ''} · {formatSheetDate(start.date)}
                     </p>
+                    <BackSearchBar value={compareBack} onChange={setCompareBack} sheets={sheets} />
                     {view === 'placings'
-                      ? <PlacingsTable judges={judges} sheets={sheets} />
+                      ? <PlacingsTable judges={judges} sheets={sheetsForBack(sheets, compareBack)} filtered={!!compareBack.trim()} />
                       : <BackCompare judges={judges} sheets={sheets} value={compareBack} onChange={setCompareBack} />}
                     <ClassSummary judges={judges} sheets={sheets} />
                   </section>
@@ -159,7 +161,7 @@ const ScoringClassSheetPage = () => {
                       <p className="mt-4 text-sm text-muted-foreground">No horses were scored.</p>
                     ) : (
                       <>
-                        <ScoreTable sheet={s} sortBy={sortBy} />
+                        <ScoreTable sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} />
                         <ClassSummary judges={[j]} sheets={[s]} first={i} />
                       </>
                     )}

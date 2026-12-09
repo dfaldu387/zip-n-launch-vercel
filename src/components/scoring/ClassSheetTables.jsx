@@ -5,6 +5,44 @@ import { formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { judgeTitle, summarizeClass, sortLines, rawOf, totalText, backNumbersOf } from '@/lib/classSheetRows';
 
+// Back number search: a number typed in the box matches every back number that STARTS with it.
+const norm = (v) => String(v ?? '').trim().toLowerCase();
+export const matchesBack = (backNumber, text) => {
+  const t = norm(text);
+  return !t || norm(backNumber).startsWith(t);
+};
+/** The lines of one judge that match the typed number (all of them when the box is empty). */
+export const linesForBack = (lines, text) => (norm(text) ? lines.filter((l) => matchesBack(l.backNumber, text)) : lines);
+/** Same sheets with only the matching horses, for tables that read sheet.lines. */
+export const sheetsForBack = (sheets, text) => (norm(text) ? sheets.map((s) => ({ ...s, lines: linesForBack(s.lines, text) })) : sheets);
+
+/** One box for the whole class: Placings and Score sheets show only that horse, Compare opens it. */
+export const BackSearchBar = ({ value, onChange, sheets }) => {
+  const total = backNumbersOf(sheets).length;
+  const found = norm(value) ? backNumbersOf(sheets).filter((b) => matchesBack(b, value)).length : total;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm print:hidden">
+      <label className="flex items-center gap-2">
+        <span className="text-muted-foreground">Back #</span>
+        <input
+          type="search"
+          inputMode="numeric"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Type a back number"
+          className="w-44 rounded-md border bg-background px-2 py-1"
+        />
+      </label>
+      {norm(value) && (
+        <>
+          <button type="button" className="text-xs text-primary underline" onClick={() => onChange('')}>Clear</button>
+          <span className="text-xs text-muted-foreground">{found === 0 ? 'No back number starts with that' : `${found} of ${total} horse${total === 1 ? '' : 's'}`}</span>
+        </>
+      )}
+    </div>
+  );
+};
+
 // Rider and horse, only when somebody typed them.
 const Names = ({ line }) => {
   const text = [line.riderName, line.horseName].filter(Boolean).join(' / ');
@@ -76,7 +114,7 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
 );
 
 /** 1st under every judge, then 2nd, and so on. A class without scores shows back numbers only. */
-export const PlacingsTable = ({ judges, sheets }) => {
+export const PlacingsTable = ({ judges, sheets, filtered = false }) => {
   const scored = sheets.some((s) => s.showTotals);
   const detail = scored && sheets.some(hasDetail);
   const heads = ['Back #', ...(detail ? ['Raw', 'Penalty'] : []), ...(scored ? ['Total'] : [])];
@@ -84,10 +122,12 @@ export const PlacingsTable = ({ judges, sheets }) => {
   const maxPlace = Math.max(0, ...byPlace.map((m) => Math.max(0, ...m.keys())));
   const unplaced = sheets.map((s) => s.lines.filter((l) => !l.placing));
   const extra = Math.max(0, ...unplaced.map((u) => u.length));
-  const rows = [
+  const allRows = [
     ...Array.from({ length: maxPlace }, (_, n) => ({ label: ordinal(n + 1), cells: byPlace.map((m) => m.get(n + 1) || null) })),
     ...Array.from({ length: extra }, (_, n) => ({ label: '—', cells: unplaced.map((u) => u[n] || null) })),
   ];
+  // While searching, places that belong to other horses are left out.
+  const rows = filtered ? allRows.filter((r) => r.cells.some(Boolean)) : allRows;
   return (
     <div className="mt-3 overflow-x-auto">
       <table className="w-full border-collapse text-xs">
@@ -128,23 +168,30 @@ export const PlacingsTable = ({ judges, sheets }) => {
   );
 };
 
-/** The full score line of one horse under every judge. */
+/** The full score line of one horse under every judge. The back number comes from the box above (BackSearchBar). */
 export const BackCompare = ({ judges, sheets, value, onChange, hideNotes = false }) => {
   const backList = backNumbersOf(sheets);
-  const chosen = backList.includes(value) ? value : backList[0];
+  const t = norm(value);
+  const matches = t ? backList.filter((b) => matchesBack(b, t)) : [];
+  // Exact number first, else the first that starts with it. Nothing typed: the first horse, as before.
+  const chosen = !t ? backList[0] : (matches.find((b) => norm(b) === t) || matches[0]);
   return (
     <div className="mt-3">
-      <label className="mb-3 flex items-center gap-2 text-sm print:hidden">
-        <span className="text-muted-foreground">Back #</span>
-        <select value={chosen || ''} onChange={(e) => onChange(e.target.value)} className="rounded-md border bg-background px-2 py-1">
-          {backList.map((b) => <option key={b} value={b}>{b}</option>)}
-        </select>
-      </label>
       {backList.length === 0 && <p className="text-sm text-muted-foreground">No horses have been scored yet.</p>}
-      {chosen && <h2 className="mb-2 hidden text-lg font-semibold print:block">Back # {chosen}</h2>}
+      {t && backList.length > 0 && matches.length === 0 && <p className="text-sm text-muted-foreground">No back number starts with {value}.</p>}
+      {matches.length > 1 && (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5 text-xs print:hidden">
+          <span className="text-muted-foreground">{matches.length} match:</span>
+          {matches.slice(0, 30).map((b) => (
+            <button key={b} type="button" onClick={() => onChange(String(b))}
+              className={`rounded-full border px-2 py-0.5 ${b === chosen ? 'border-primary bg-primary/10 font-medium' : 'hover:bg-muted'}`}>{b}</button>
+          ))}
+        </div>
+      )}
+      {chosen && <h2 className="mb-2 text-lg font-semibold">Back # {chosen}</h2>}
       {chosen && judges.map((j, i) => {
         const s = sheets[i];
-        const line = s.lines.find((l) => String(l.backNumber).toLowerCase() === String(chosen).toLowerCase());
+        const line = s.lines.find((l) => norm(l.backNumber) === norm(chosen));
         return (
           <div key={j.key} className="mb-4 rounded-lg border p-3 print:break-inside-avoid print:rounded-none print:border-0 print:p-0">
             <h3 className="text-base font-semibold">

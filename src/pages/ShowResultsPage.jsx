@@ -215,7 +215,7 @@ const ShowResultsPage = () => {
                                 <Lock className="h-10 w-10 mx-auto text-muted-foreground opacity-40" />
                                 <p className="font-medium">Results are not published yet</p>
                                 <p className="text-sm text-muted-foreground">
-                                    The show office will post score sheets here once the show is published.
+                                    The show office will publish the results here. Please check back soon.
                                 </p>
                             </CardContent>
                         </Card>
@@ -237,7 +237,7 @@ const ShowResultsPage = () => {
                         <>
                             {!published && (
                                 <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                                    Preview: this show is not published yet, so only you can see these results.
+                                    Preview: the Results page is a Draft, so only you can see these results.
                                 </p>
                             )}
                             <PublicClassResults publicSheets={classSheets} photos={sheets} onOpenPhoto={openSheet} fileClasses={finalFiles} onOpenFile={openFile} legacy={finalResults} />

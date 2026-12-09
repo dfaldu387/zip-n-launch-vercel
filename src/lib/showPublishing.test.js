@@ -28,6 +28,20 @@ describe('isShowPublished', () => {
         })).toBe(false);
     });
 
+    it("the Results switch wins over the show status", () => {
+        expect(isShowPublished({ status: 'Draft', project_data: { publicPage: { resultsPublished: true } } })).toBe(true);
+        expect(isShowPublished({ status: 'Published', project_data: { publicPage: { resultsPublished: false } } })).toBe(false);
+        expect(isShowPublished({
+            status: 'Final',
+            project_data: { publicPage: { resultsPublished: false }, moduleStatuses: { results: 'published' } },
+        })).toBe(false);
+    });
+
+    it('an unset Results switch keeps the old rule', () => {
+        expect(isShowPublished({ status: 'Published', project_data: { publicPage: {} } })).toBe(true);
+        expect(isShowPublished({ status: 'Draft', project_data: { publicPage: {} } })).toBe(false);
+    });
+
     it('stays private when the show could not be loaded', () => {
         expect(isShowPublished(null)).toBe(false);
         expect(isShowPublished(undefined)).toBe(false);
