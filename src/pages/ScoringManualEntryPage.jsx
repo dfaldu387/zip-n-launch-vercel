@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { supabase } from '@/lib/supabaseClient';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
+import NoResultsAccess from '@/components/results/NoResultsAccess';
 import { formatSheetDate } from '@/lib/scoringSheetInfo';
 import { postScoredSheet, resolvePosterIdentity } from '@/lib/postedScoreSheets';
 import { matchQrToRows } from '@/lib/manualResults';
@@ -25,7 +26,7 @@ const ScoringManualEntryPage = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useAuth();
-  const { isLoading, show, book, rows } = useShowScoringClasses(showId);
+  const { isLoading, show, book, rows, canPost } = useShowScoringClasses(showId);
   const qrId = params.get('qr');
   const [qr, setQr] = useState(null);
   const [qrLoaded, setQrLoaded] = useState(!qrId);
@@ -117,6 +118,8 @@ const ScoringManualEntryPage = () => {
       </>
     );
   };
+
+  if (!isLoading && show && !canPost) return <NoResultsAccess />;
 
   return (
     <>

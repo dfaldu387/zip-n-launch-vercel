@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Globe, Loader2 } from 'lucide-react';
+import SectionAdminButton from '@/components/show/SectionAdminButton';
 import Navigation from '@/components/Navigation';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/lib/supabaseClient';
@@ -35,10 +36,13 @@ const ShowPublicBrandingPage = () => {
       <div className="min-h-screen bg-background">
         <Navigation />
         <main className="mx-auto max-w-7xl px-4 py-4">
-          <Button variant="ghost" size="sm" className="-ml-2 mb-2 text-muted-foreground hover:text-foreground" onClick={() => navigate(`/horse-show-manager/show/${showId}`)}>
-            <ArrowLeft className="mr-1.5 h-4 w-4" />
-            Back to show
-          </Button>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground" onClick={() => navigate(`/horse-show-manager/show/${showId}`)}>
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Back to show
+            </Button>
+            <SectionAdminButton showId={showId} sectionKey="publicBranding" />
+          </div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
             <Globe className="h-6 w-6 text-blue-600" />
             Event &amp; Public Branding Links

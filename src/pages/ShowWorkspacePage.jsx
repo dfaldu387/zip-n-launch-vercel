@@ -31,6 +31,9 @@ import { MODULE_STATUS, STATUS_META, migrateLegacyStatus, canGeneratePdf } from 
 import { syncShowAndBook, computeScheduleChanges } from '@/lib/showBookSync';
 import { findScheduleMismatches, hasMismatch } from '@/lib/scheduleBookDiff';
 import { NOT_ARCHIVED_FILTER } from '@/lib/archivedProjects';
+import { fetchBooksLinkedToShows, getShowAccess } from '@/lib/showAccess';
+import { SHOW_SECTIONS, SECTION_ALSO_OPENED_BY } from '@/lib/showSections';
+import ManageAccessDialog from '@/components/show/ManageAccessDialog';
 import { ModuleStatusBadge } from '@/components/show-builder/ModuleStatusBadge';
 import {
   Tooltip,
@@ -41,7 +44,7 @@ import {
 
 /* ── Module card ── */
 
-const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue', status, statusReadOnly, statusReadOnlyReason, moduleKey, onStatusChange, comingSoon, isShowLocked, isSectionLocked, noStatus, needsReview }) => {
+const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue', status, statusReadOnly, statusReadOnlyReason, moduleKey, onStatusChange, comingSoon, isShowLocked, isSectionLocked, noStatus, needsReview, adminCount, onOpenAdmins }) => {
   const { toast } = useToast();
   const colorMap = {
     blue: 'bg-blue-100 dark:bg-blue-950/40 text-blue-600',
@@ -108,6 +111,18 @@ const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <h3 className="font-semibold text-sm text-foreground">{title}</h3>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                  {onOpenAdmins && (
+                    <button
+                      type="button"
+                      title="Who can open this section — click to view or add admins"
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenAdmins(); }}
+                      className="flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-blue-600 hover:border-blue-300 transition-colors"
+                    >
+                      <Users className="h-3 w-3" />
+                      <span>{adminCount}</span>
+                    </button>
+                  )}
                   {!comingSoon && !noStatus && (
                     <ModuleStatusBadge
                       status={status}
@@ -118,6 +133,7 @@ const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue
                       readOnlyReason={statusReadOnlyReason}
                     />
                   )}
+                  </div>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
                 {needsReview && (
@@ -239,12 +255,14 @@ const ShowWorkspacePage = () => {
   const [myShows, setMyShows] = useState([]);
   const [isLinkDialogOpen, setIsLinkDialogOpen] = useState(false);
   const [linkingBookId, setLinkingBookId] = useState(null);
+  // Admin pop-up: { sectionKey } for one tool card, { sectionKey: null } for the whole list.
+  const [adminDialog, setAdminDialog] = useState(null);
 
   useEffect(() => {
     const fetchShow = async () => {
       if (!user || !showId) { setIsLoading(false); return; }
 
-      const [showRes, contractsRes, booksRes, showsRes] = await Promise.all([
+      const [showRes, contractsRes, booksRes, showsRes, linkedBooks] = await Promise.all([
         // No user_id filter — RLS policy allows owner OR admin
         supabase
           .from('projects')
@@ -269,10 +287,13 @@ const ShowWorkspacePage = () => {
           .select('id, project_name')
           .eq('user_id', user.id)
           .eq('project_type', 'show'),
+        // The owner's book linked to this show, for an admin who does not own it.
+        fetchBooksLinkedToShows(supabase, [showId]),
       ]);
 
       let showRow = !showRes.error ? showRes.data : null;
-      let bookRows = booksRes.data || [];
+      const ownBooks = booksRes.data || [];
+      let bookRows = [...ownBooks, ...linkedBooks.filter((b) => b.mode !== 'archived' && !ownBooks.some((o) => o.id === b.id))];
 
       // Show <-> linked pattern book: fill each side's EMPTY fields from the
       // other, so nothing is typed twice. Filled fields are never overwritten.
@@ -298,6 +319,18 @@ const ShowWorkspacePage = () => {
     };
     fetchShow();
   }, [user, showId]);
+
+  // The account that owns the show, for the "Who has access" panel (only needed when it is not me).
+  const [ownerLookup, setOwnerLookup] = useState(null);
+  useEffect(() => {
+    if (!show?.user_id || !user || show.user_id === user.id) { setOwnerLookup(null); return undefined; }
+    let cancelled = false;
+    supabase.rpc('get_shareable_users').then(({ data }) => {
+      if (cancelled) return;
+      setOwnerLookup((data || []).find((u) => u.user_id === show.user_id) || null);
+    });
+    return () => { cancelled = true; };
+  }, [show?.user_id, user?.id]);
 
   // ── Module status system (hooks must be before early returns) ──
   const handleProjectDataChange = useCallback((updatedProjectData) => {
@@ -503,12 +536,28 @@ const ShowWorkspacePage = () => {
   // user_id when available, falling back to email for someone invited by
   // address before they had an account (see Manage Access on the Horse Show
   // Manager list page). The owner and Full Admins are unaffected.
-  const isOwner = show?.user_id === user?.id;
-  const myAdminEntry = (Array.isArray(show?.admins) ? show.admins : []).find(a =>
-    a.user_id === user?.id || (a.email && user?.email && a.email.toLowerCase() === user.email.toLowerCase())
-  );
-  const isSectionOnlyAdmin = !isOwner && myAdminEntry?.role === 'section_admin';
-  const mySections = myAdminEntry?.sections || [];
+  const access = getShowAccess(show, user);
+  const isSectionOnlyAdmin = access.role === 'section_admin';
+  const mySections = access.sections;
+  // Only the owner and Full Admins may change who has access; everyone else just views it.
+  const canManageAccess = access.canManage;
+  const adminOwnerInfo = show?.project_data?.adminOwner && typeof show.project_data.adminOwner === 'object' ? show.project_data.adminOwner : {};
+  const allAdmins = Array.isArray(show?.admins) ? show.admins : [];
+  // Step 8 Admin / Second Admin typed in but not (yet) a member with access.
+  const step8NotMembers = [
+    ['Admin', adminOwnerInfo.adminName, adminOwnerInfo.adminEmail],
+    ['Second Admin', adminOwnerInfo.secondAdminName, adminOwnerInfo.secondAdminEmail],
+  ].filter(([, name, email]) => name && !(email && allAdmins.some((a) => (a.email || '').toLowerCase() === String(email).trim().toLowerCase())
+    || email && user?.email && String(email).trim().toLowerCase() === user.email.toLowerCase() && access.role === 'owner'))
+    .map(([label, name]) => ({ label, name }));
+  const ownerLabel = access.role === 'owner'
+    ? (user?.user_metadata?.full_name || user?.email || 'Owner')
+    : (ownerLookup ? `${ownerLookup.full_name || ownerLookup.email}${ownerLookup.full_name ? ` · ${ownerLookup.email}` : ''}` : (adminOwnerInfo.ownerName || 'Show owner'));
+  const fullAdmins = allAdmins.filter(a => (a.role || 'full_admin') === 'full_admin');
+  const adminCountFor = (key) => {
+    const keys = [key, ...(SECTION_ALSO_OPENED_BY[key] || [])];
+    return fullAdmins.length + allAdmins.filter(a => a.role === 'section_admin' && (a.sections || []).some((s) => keys.includes(s))).length;
+  };
   const visibleModules = modulesWithStatus;
 
   // "Who manages what" — Robert's ask: note at the bottom which section, if
@@ -521,7 +570,7 @@ const ShowWorkspacePage = () => {
     .map(item => ({
       key: item.key,
       title: item.title,
-      people: sectionAdmins.filter(a => (a.sections || []).includes(item.key)),
+      people: sectionAdmins.filter(a => (a.sections || []).some((s) => [item.key, ...(SECTION_ALSO_OPENED_BY[item.key] || [])].includes(s))),
     }))
     .filter(entry => entry.people.length > 0);
 
@@ -752,41 +801,95 @@ const ShowWorkspacePage = () => {
                     onStatusChange={changeModuleStatus}
                     isShowLocked={isShowLocked && (!mod.noStatus || mod.blockedByShowLock)}
                     isSectionLocked={isSectionOnlyAdmin && ![mod.key, ...(mod.accessKeys || [])].some((k) => mySections.includes(k))}
+                    adminCount={adminCountFor(mod.key)}
+                    onOpenAdmins={SHOW_SECTIONS.some((sec) => sec.key === mod.key) ? () => setAdminDialog({ sectionKey: mod.key }) : undefined}
                   />
                 ))}
               </div>
             </motion.div>
           ))}
 
-          {/* Who manages what — only shown once at least one section has been
-              handed off to a Section Admin via Manage Access. */}
-          {sectionAssignments.length > 0 && (
-            <motion.div
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 + visibleModules.length * 0.08 }}
-              className="mb-8"
-            >
-              <h2 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
+          {/* Who has access — owner, Admin, Second Admin (Step 8), Full Admins and
+              Section Admins per section, always shown. */}
+          <motion.div
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1 + visibleModules.length * 0.08 }}
+            className="mb-8"
+          >
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
                 <Users className="h-5 w-5 text-muted-foreground" />
-                Section Admins
+                Who has access
               </h2>
-              <Card>
-                <CardContent className="p-4 space-y-1">
-                  {sectionAssignments.map(({ key, title, people }) => (
-                    <div key={key} className="flex items-center justify-between gap-3 py-1.5 border-b last:border-0 border-border/60">
-                      <span className="text-sm font-medium text-foreground">{title}</span>
-                      <span className="text-sm text-muted-foreground">
-                        {people.map(p => p.full_name || p.email).join(', ')}
-                      </span>
+              <Button variant="outline" size="sm" onClick={() => setAdminDialog({ sectionKey: null })}>
+                <Users className="h-3.5 w-3.5 mr-1.5" />
+                {canManageAccess ? 'Manage access' : 'View access'}
+              </Button>
+            </div>
+            <Card>
+              <CardContent className="p-4 space-y-4">
+                {/* Whole-show access: Owner + Full Admins (Admin and Second Admin from Step 8 appear here too) */}
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Full access — every section, settings and admin functions</p>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm text-foreground min-w-0 truncate">{ownerLabel}</span>
+                      <Badge variant="outline" className="shrink-0 bg-amber-50 text-amber-700 border-amber-300 text-xs">Owner</Badge>
                     </div>
-                  ))}
-                </CardContent>
-              </Card>
-            </motion.div>
-          )}
+                    {fullAdmins.map((p) => (
+                      <div key={p.email} className="flex items-center justify-between gap-3">
+                        <span className="text-sm text-foreground min-w-0 truncate">
+                          {p.full_name || p.email}
+                          {p.full_name && <span className="text-xs text-muted-foreground"> · {p.email}</span>}
+                        </span>
+                        <Badge variant="outline" className="shrink-0 bg-blue-50 text-blue-700 border-blue-300 text-xs">
+                          {p.source === 'step8' ? 'Admin (Step 8)' : 'Full Admin'}
+                        </Badge>
+                      </div>
+                    ))}
+                    {step8NotMembers.map((n) => (
+                      <p key={n.label} className="text-xs text-amber-700">
+                        {n.name} ({n.label}) has no access yet: add the email of their EquiPatterns account in Step 8.
+                      </p>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Every section and who administers it */}
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Section Admins — only the sections they were given</p>
+                  <div className="divide-y divide-border/60">
+                    {SHOW_SECTIONS.map((sec) => {
+                      const keys = [sec.key, ...(SECTION_ALSO_OPENED_BY[sec.key] || [])];
+                      const people = sectionAdmins.filter((a) => (a.sections || []).some((k) => keys.includes(k)));
+                      return (
+                        <div key={sec.key} className="flex items-center justify-between gap-3 py-1.5">
+                          <span className="text-sm font-medium text-foreground">{sec.title}</span>
+                          <span className="text-sm text-muted-foreground text-right">
+                            {people.length === 0
+                              ? <span className="text-xs italic">No Section Admin</span>
+                              : people.map((p) => p.full_name || p.email).join(', ')}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
         </main>
       </div>
+
+      <ManageAccessDialog
+        show={show}
+        open={!!adminDialog}
+        focusSection={adminDialog?.sectionKey || null}
+        readOnly={!canManageAccess}
+        onClose={() => setAdminDialog(null)}
+        onSaved={(admins) => setShow(prev => ({ ...prev, admins }))}
+      />
 
       {/* Pick which pattern book belongs to this show (asked once, then remembered) */}
       <Dialog open={isLinkDialogOpen} onOpenChange={setIsLinkDialogOpen}>

@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { buildScoringClasses, buildShowExtraScoringClasses } from '@/lib/scoringClasses';
 import { orderBySchedule } from '@/lib/resultsFromScoring';
+import { fetchBookForShow, canPostResults } from '@/lib/showAccess';
 
 // Same link the Patterns & Scoresheets page uses: the book that belongs to this show.
 const bookShowLink = (book) => {
@@ -12,7 +13,7 @@ const bookShowLink = (book) => {
 
 /** Loads a show, its linked pattern book, and the class + judge rows for scoring. */
 export function useShowScoringClasses(showId) {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [show, setShow] = useState(null);
   const [book, setBook] = useState(null);
@@ -21,13 +22,15 @@ export function useShowScoringClasses(showId) {
     let cancelled = false;
     (async () => {
       if (!user || !showId) { setIsLoading(false); return; }
-      const [showRes, booksRes] = await Promise.all([
-        supabase.from('projects').select('id, project_name, project_data').eq('id', showId).single(),
-        supabase.from('projects').select('*').eq('user_id', user.id).eq('project_type', 'pattern_book'),
+      // The book is found by its link to the show, not by owner: a show's admin
+      // does not own the book but must see the same classes as the owner.
+      const [showRes, linkedBook] = await Promise.all([
+        supabase.from('projects').select('id, project_name, project_data, user_id, admins').eq('id', showId).single(),
+        fetchBookForShow(supabase, showId, user.id),
       ]);
       if (cancelled) return;
       setShow(showRes.data || null);
-      setBook((booksRes.data || []).find((b) => bookShowLink(b) === showId) || null);
+      setBook(linkedBook && bookShowLink(linkedBook) === showId ? linkedBook : null);
       setIsLoading(false);
     })();
     return () => { cancelled = true; };
@@ -44,5 +47,7 @@ export function useShowScoringClasses(showId) {
     // Class number + order come only from the Schedule Layout.
     return orderBySchedule(show?.project_data, [...fromBook, ...extra]);
   }, [book, show]);
-  return { isLoading, show, book, rows };
+  // Only the owner and admins post results; everyone else gets a notice instead of the page.
+  const canPost = canPostResults(show, user, isAdmin);
+  return { isLoading, show, book, rows, canPost };
 }

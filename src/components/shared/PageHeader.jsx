@@ -1,7 +1,9 @@
 import React from 'react';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams, useLocation, useSearchParams } from 'react-router-dom';
+import { sectionKeyForPath } from '@/lib/showSections';
+import SectionAdminButton from '@/components/show/SectionAdminButton';
 
 /**
  * Standardized page header for Horse Show Manager pages.
@@ -14,6 +16,12 @@ import { useNavigate } from 'react-router-dom';
  */
 export function PageHeader({ title, subtitle, backTo = '/horse-show-manager', backLabel = 'Back to Manager' }) {
   const navigate = useNavigate();
+  // On a tool page of one show, an Admins button shows who can open this section.
+  const { showId: showIdParam } = useParams();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const adminShowId = showIdParam || searchParams.get('showId');
+  const adminSection = sectionKeyForPath(location.pathname);
 
   return (
     // The title used to be absolutely centred over the whole row, so on a phone
@@ -33,6 +41,11 @@ export function PageHeader({ title, subtitle, backTo = '/horse-show-manager', ba
         <h1 className="text-xl font-bold text-foreground sm:text-2xl">{title}</h1>
         {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </div>
+      {adminShowId && adminSection && (
+        <div className="z-10 w-fit md:ml-auto">
+          <SectionAdminButton showId={adminShowId} sectionKey={adminSection} />
+        </div>
+      )}
     </div>
   );
 }

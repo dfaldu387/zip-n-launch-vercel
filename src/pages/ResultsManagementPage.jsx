@@ -12,13 +12,15 @@ import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { useToast } from '@/components/ui/use-toast';
 import { stampModuleStatusOnSave, isWizardReadOnly } from '@/lib/moduleStatusService';
 import { updateProjectData } from '@/lib/updateProjectData';
+import { fetchAdminShowsAndBooks, canPostResults } from '@/lib/showAccess';
+import NoResultsAccess from '@/components/results/NoResultsAccess';
 import { ModuleLockGuard } from '@/components/shared/ModuleLockGuard';
 import ResultsPublishCard from '@/components/results/ResultsPublishCard';
 
 const ResultsManagementPage = () => {
     const { showId } = useParams();
     const navigate = useNavigate();
-    const { user } = useAuth();
+    const { user, isAdmin } = useAuth();
     const { toast } = useToast();
     const [shows, setShows] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -30,11 +32,16 @@ const ResultsManagementPage = () => {
             if (!user) { setIsLoading(false); return; }
             const { data, error } = await supabase
                 .from('projects')
-                .select('id, project_name, project_type, project_data, status, created_at')
+                .select('id, project_name, project_type, project_data, status, created_at, user_id, admins')
                 .not('project_type', 'in', '("pattern_folder","pattern_hub","pattern_upload","contract")')
                 .eq('user_id', user.id)
                 .order('created_at', { ascending: false });
             let combined = data || [];
+            // Shows I administer but do not own belong in the picker too.
+            if (!error && !showId) {
+                const { shows: adminShows } = await fetchAdminShowsAndBooks(supabase, user.id);
+                combined = [...combined, ...adminShows.filter(a => !combined.some(s => s.id === a.id))];
+            }
             if (!error && showId && !combined.some(s => s.id === showId)) {
                 // Not one of my own shows — I may still be a Full/Section Admin on
                 // it via Manage Access. RLS on `projects` allows owner OR admin.
@@ -111,6 +118,9 @@ const ResultsManagementPage = () => {
             </div>
         );
     }
+
+    // Only the owner and admins post results.
+    if (showId && selectedShow && !canPostResults(selectedShow, user, isAdmin)) return <NoResultsAccess />;
 
     return (
         <>

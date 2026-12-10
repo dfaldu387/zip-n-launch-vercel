@@ -18,6 +18,7 @@ import ScoringTypeComingSoon from '@/components/scoring/ScoringTypeComingSoon';
 import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
 import { LIVE_SAMPLE_MANEUVERS } from '@/lib/scoringLive';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
+import NoResultsAccess from '@/components/results/NoResultsAccess';
 import { autoPostIfReady } from '@/lib/scoringPosting';
 import { isManualResult } from '@/lib/manualResults';
 import { isRowFinal } from '@/lib/resultsJudges';
@@ -32,7 +33,7 @@ const ScoringSheetPage = () => {
   const { showId } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { isLoading, show, book, rows } = useShowScoringClasses(showId);
+  const { isLoading, show, book, rows, canPost } = useShowScoringClasses(showId);
   const [rules, setRules] = useState(null);
   // Real steps of the pattern chosen for this class (D4). null = none found, keep the sample list.
   const [patternSteps, setPatternSteps] = useState(null);
@@ -151,6 +152,8 @@ const ScoringSheetPage = () => {
   const liveManeuvers = typedManeuvers.length > 0 ? typedManeuvers : LIVE_SAMPLE_MANEUVERS;
   const generalBase = isCustom ? customColumns(custom.config) : (patternSteps || SAMPLE_MANEUVERS);
   const sheetManeuvers = finalOn ? [...generalBase, effective.final_maneuver.label] : generalBase;
+
+  if (!isLoading && show && !canPost) return <NoResultsAccess />;
 
   return (
     <>

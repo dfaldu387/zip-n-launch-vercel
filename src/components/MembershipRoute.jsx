@@ -3,6 +3,9 @@ import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from '
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { supabase } from '@/lib/supabaseClient';
 import { Loader2 } from 'lucide-react';
+import { getShowAccess } from '@/lib/showAccess';
+import { sectionKeyForPath, sectionAllowed } from '@/lib/showSections';
+import SectionNoAccess from '@/components/show/SectionNoAccess';
 
 const MembershipRoute = ({ children, requiredPermission }) => {
     const { user, loading, isSubscribed, isAdmin, hasPermission, openAuthModal, isAuthModalOpen } = useAuth();
@@ -23,6 +26,8 @@ const MembershipRoute = ({ children, requiredPermission }) => {
     // which RLS already opens to its owner OR anyone listed as an admin.
     const [showAccessChecked, setShowAccessChecked] = useState(!showId);
     const [hasShowAccess, setHasShowAccess] = useState(false);
+    // What this person is to the show: a Section Admin may open only the sections they were given.
+    const [showRole, setShowRole] = useState({ role: 'none', sections: [] });
 
     useEffect(() => {
         if (!loading && !user) {
@@ -39,7 +44,8 @@ const MembershipRoute = ({ children, requiredPermission }) => {
     }, [isAuthModalOpen, user, loading, navigate]);
 
     useEffect(() => {
-        if (!showId || !user || isAdmin || isSubscribed) {
+        // Subscribers are checked too: being a member must not open every section of someone else's show.
+        if (!showId || !user || isAdmin) {
             setShowAccessChecked(true);
             return;
         }
@@ -52,15 +58,13 @@ const MembershipRoute = ({ children, requiredPermission }) => {
             .maybeSingle()
             .then(({ data }) => {
                 if (cancelled) return;
-                const admins = Array.isArray(data?.admins) ? data.admins : [];
-                const isGrantedAdmin = data?.user_id === user.id || admins.some((a) =>
-                    a.user_id === user.id || (a.email && a.email.toLowerCase() === (user.email || '').toLowerCase())
-                );
-                setHasShowAccess(isGrantedAdmin);
+                const access = getShowAccess(data, user);
+                setShowRole({ role: access.role, sections: access.sections });
+                setHasShowAccess(access.role !== 'none');
                 setShowAccessChecked(true);
             });
         return () => { cancelled = true; };
-    }, [showId, user, isAdmin, isSubscribed]);
+    }, [showId, user, isAdmin]);
 
     if (loading) {
         return (
@@ -78,7 +82,7 @@ const MembershipRoute = ({ children, requiredPermission }) => {
         );
     }
 
-    if (!isAdmin && !isSubscribed && !showAccessChecked) {
+    if (!isAdmin && !showAccessChecked) {
         return (
             <div className="flex h-screen w-full items-center justify-center bg-background">
                 <Loader2 className="h-12 w-12 animate-spin text-primary" />
@@ -90,6 +94,12 @@ const MembershipRoute = ({ children, requiredPermission }) => {
     // the paid-membership check.
     if (!isAdmin && !isSubscribed && !hasShowAccess) {
         return <Navigate to="/membership" state={{ from: location }} replace />;
+    }
+
+    // A Section Admin opens only their sections, also when they type the address.
+    if (!isAdmin && showId && showRole.role === 'section_admin'
+        && !sectionAllowed(sectionKeyForPath(location.pathname), showRole.sections)) {
+        return <SectionNoAccess showId={showId} />;
     }
 
     if (requiredPermission && !hasPermission(requiredPermission)) {

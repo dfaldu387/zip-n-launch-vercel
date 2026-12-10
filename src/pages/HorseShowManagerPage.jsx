@@ -28,6 +28,8 @@ import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { cn } from '@/lib/utils';
 import { useUsageGate } from '@/hooks/useUsageGate';
 import { withoutArchived } from '@/lib/archivedProjects';
+import { getShowAccess } from '@/lib/showAccess';
+import ManageAccessDialog from '@/components/show/ManageAccessDialog';
 
 /* ── Custom folder SVG icons ── */
 
@@ -247,26 +249,6 @@ const QuickLinkCard = ({ icon: Icon, title, description, link }) => (
   </motion.div>
 );
 
-/* ── Section Admin scopes ── */
-// Mirrors the module keys on ShowWorkspacePage's tool cards, so a Section
-// Admin's `sections` list lines up with the tools they're meant to be scoped to.
-const SHOW_SECTIONS = [
-  { key: 'editWizard', title: 'Schedule & Arena Setup' },
-  { key: 'patternBook', title: 'Pattern Book' },
-  { key: 'feeStructure', title: 'Fee Structure & Sponsors' },
-  { key: 'showStructure', title: 'Show Structure & Expenses' },
-  { key: 'budgeting', title: 'Employee Budgeting Tool' },
-  { key: 'employeeScheduling', title: 'Employee / Arena Scheduling' },
-  { key: 'contracts', title: 'Contract Management' },
-  { key: 'employeeReports', title: 'Reports Center' },
-  { key: 'patternsScoresheets', title: 'Patterns & Scoresheets' },
-  { key: 'results', title: 'Results Entry' },
-  { key: 'awards', title: 'Awards Management' },
-  { key: 'equipment', title: 'Equipment Management' },
-  { key: 'financials', title: 'Financials & Analytics' },
-  { key: 'housing', title: 'Housing & Grounds Manager' },
-];
-
 /* ── Page ── */
 
 const HorseShowManagerPage = () => {
@@ -286,13 +268,10 @@ const HorseShowManagerPage = () => {
 
   // Manage Access (admin sharing) state
   const [manageAccessShow, setManageAccessShow] = useState(null);
-  const [allUsers, setAllUsers] = useState([]);
-  const [isLoadingUsers, setIsLoadingUsers] = useState(false);
-  const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [pendingAdmins, setPendingAdmins] = useState([]);
-  const [isSavingAccess, setIsSavingAccess] = useState(false);
 
   const isOwner = (show) => show?.user_id === user?.id;
+  // Owner and Full Admins may change who has access.
+  const canManageAccess = (show) => getShowAccess(show, user).canManage;
 
   const handleCreateNew = () => {
     if (canCreate) {
@@ -385,151 +364,13 @@ const HorseShowManagerPage = () => {
     setDeletingId(null);
   };
 
-  // ── Manage Access (admin sharing) handlers ──
-  const handleOpenManageAccess = async (e, show) => {
+  // ── Manage Access (admin sharing) ──
+  // The dialog itself lives in ManageAccessDialog (also used on each tool card of the show workspace).
+  const handleOpenManageAccess = (e, show) => {
     e.stopPropagation();
     setManageAccessShow(show);
-    // Normalize older entries (saved before role/sections existed) to Full Admin —
-    // that was the only kind of access this dialog granted at the time.
-    setPendingAdmins(
-      Array.isArray(show.admins)
-        ? show.admins.map(a => ({ role: 'full_admin', sections: [], ...a }))
-        : []
-    );
-    setUserSearchQuery('');
-
-    // Load all users (only the first time)
-    if (allUsers.length === 0) {
-      setIsLoadingUsers(true);
-      const { data, error } = await supabase.rpc('get_shareable_users');
-      if (!error && data) {
-        setAllUsers(data);
-      } else if (error) {
-        toast({ title: 'Failed to load users', description: error.message, variant: 'destructive' });
-      }
-      setIsLoadingUsers(false);
-    }
   };
-
-  const handleCloseManageAccess = () => {
-    setManageAccessShow(null);
-    setPendingAdmins([]);
-    setUserSearchQuery('');
-  };
-
-  const handleAddAdmin = (userToAdd) => {
-    if (pendingAdmins.some(a => a.email?.toLowerCase() === userToAdd.email?.toLowerCase())) return;
-    setPendingAdmins(prev => [
-      ...prev,
-      {
-        user_id: userToAdd.user_id,
-        email: userToAdd.email,
-        full_name: userToAdd.full_name,
-        added_at: new Date().toISOString(),
-        added_by: user.id,
-        // 'full_admin' (everything) or 'section_admin' (scoped to `sections` below).
-        // Picking which is Robert's next step — everyone added today still gets
-        // full_admin, same as before this field existed.
-        role: 'full_admin',
-        sections: [],
-      },
-    ]);
-  };
-
-  // Adds someone who doesn't have an account yet (not in `allUsers`, so there's
-  // no `user_id` to key off of). Identity for this entry is the email address
-  // until they sign up — ShowWorkspacePage matches admins by user_id OR email
-  // for exactly this reason.
-  const handleInviteByEmail = (email) => {
-    const trimmed = email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      toast({ title: 'Invalid email', description: 'Enter a full email address to invite someone new.', variant: 'destructive' });
-      return;
-    }
-    if (pendingAdmins.some(a => a.email?.toLowerCase() === trimmed.toLowerCase())) {
-      toast({ title: 'Already added', description: 'That email is already in this list.', variant: 'destructive' });
-      return;
-    }
-    setPendingAdmins(prev => [
-      ...prev,
-      {
-        user_id: null,
-        email: trimmed,
-        full_name: null,
-        added_at: new Date().toISOString(),
-        added_by: user.id,
-        role: 'full_admin',
-        sections: [],
-        invited: true,
-      },
-    ]);
-    setUserSearchQuery('');
-  };
-
-  const handleRemoveAdmin = (email) => {
-    setPendingAdmins(prev => prev.filter(a => a.email?.toLowerCase() !== email?.toLowerCase()));
-  };
-
-  const handleSetAdminRole = (email, role) => {
-    setPendingAdmins(prev => prev.map(a => (
-      a.email?.toLowerCase() === email?.toLowerCase() ? { ...a, role, sections: role === 'full_admin' ? [] : a.sections } : a
-    )));
-  };
-
-  const handleToggleAdminSection = (email, sectionKey) => {
-    setPendingAdmins(prev => prev.map(a => {
-      if (a.email?.toLowerCase() !== email?.toLowerCase()) return a;
-      const has = (a.sections || []).includes(sectionKey);
-      return { ...a, sections: has ? a.sections.filter(s => s !== sectionKey) : [...(a.sections || []), sectionKey] };
-    }));
-  };
-
-  const handleSaveAdmins = async () => {
-    if (!manageAccessShow) return;
-    setIsSavingAccess(true);
-    const previousAdmins = Array.isArray(manageAccessShow.admins) ? manageAccessShow.admins : [];
-    const { error } = await supabase
-      .from('projects')
-      .update({ admins: pendingAdmins })
-      .eq('id', manageAccessShow.id)
-      .eq('user_id', user.id);
-    if (error) {
-      toast({ title: 'Save failed', description: error.message, variant: 'destructive' });
-    } else {
-      setShows(prev => prev.map(s =>
-        s.id === manageAccessShow.id ? { ...s, admins: pendingAdmins } : s
-      ));
-      toast({ title: 'Access updated', description: `${pendingAdmins.length} show manager(s) saved.` });
-
-      // Notify anyone who is newly added or whose role/sections just changed —
-      // not everyone in the list on every save, or a routine edit would
-      // re-email people who already know they have access.
-      const grantedByName = user.user_metadata?.full_name || user.email;
-      const toNotify = pendingAdmins.filter(a => {
-        const prev = previousAdmins.find(p => p.email?.toLowerCase() === a.email?.toLowerCase());
-        if (!prev) return true;
-        const prevSections = JSON.stringify((prev.sections || []).slice().sort());
-        const nextSections = JSON.stringify((a.sections || []).slice().sort());
-        return prev.role !== a.role || prevSections !== nextSections;
-      });
-      if (toNotify.length > 0) {
-        Promise.all(toNotify.map(a => supabase.functions.invoke('send-admin-access-email', {
-          body: {
-            recipientEmail: a.email,
-            recipientName: a.full_name,
-            role: a.role,
-            sectionTitles: (a.sections || []).map(key => SHOW_SECTIONS.find(s => s.key === key)?.title || key),
-            showId: manageAccessShow.id,
-            showName: manageAccessShow.project_name || 'Untitled Show',
-            grantedByName,
-          },
-        }))).catch(err => console.error('send-admin-access-email failed:', err));
-      }
-
-      handleCloseManageAccess();
-    }
-    setIsSavingAccess(false);
-  };
+  const handleCloseManageAccess = () => setManageAccessShow(null);
 
   useEffect(() => {
     const fetchShows = async () => {
@@ -707,7 +548,7 @@ const HorseShowManagerPage = () => {
                                   {arenaCount > 0 && <span>{arenaCount} arenas</span>}
                                 </div>
                               </div>
-                              {isOwner(show) && (
+                              {canManageAccess(show) && (
                                 <button
                                   type="button"
                                   className="p-1.5 rounded-md text-muted-foreground hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors shrink-0"
@@ -846,211 +687,12 @@ const HorseShowManagerPage = () => {
           </DialogContent>
         </Dialog>
 
-        {/* Manage Access Dialog */}
-        <Dialog open={!!manageAccessShow} onOpenChange={(open) => !open && handleCloseManageAccess()}>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <Users className="h-5 w-5 text-blue-600" />
-                Manage Access
-              </DialogTitle>
-              <DialogDescription>
-                {manageAccessShow?.project_name || 'Untitled Show'} — show managers can edit but cannot delete the show.
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-4 py-2">
-              {/* Current admins list */}
-              <div>
-                <h4 className="text-sm font-semibold mb-2 flex items-center gap-1.5">
-                  <Shield className="h-4 w-4 text-muted-foreground" />
-                  Current Show Managers ({pendingAdmins.length})
-                </h4>
-                {pendingAdmins.length === 0 ? (
-                  <p className="text-xs text-muted-foreground italic px-2 py-3 bg-muted/40 rounded-md">
-                    No show managers yet. Add users below to share access.
-                  </p>
-                ) : (
-                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                    {pendingAdmins.map((a) => (
-                      <div key={a.email} className="px-3 py-2 bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900 rounded-md">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium truncate">{a.full_name || (a.invited ? 'Invited — no account yet' : '(no name)')}</p>
-                            <p className="text-xs text-muted-foreground truncate flex items-center gap-1">
-                              <Mail className="h-3 w-3" /> {a.email}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveAdmin(a.email)}
-                            className="p-1 rounded text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors shrink-0"
-                            title="Remove show manager"
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
-                        </div>
-
-                        {/* Role toggle — Full Admin (everything) or Section Admin (scoped below) */}
-                        <div className="flex items-center gap-1 mt-2">
-                          <button
-                            type="button"
-                            onClick={() => handleSetAdminRole(a.email, 'full_admin')}
-                            className={cn(
-                              'text-[11px] px-2 py-1 rounded-full border transition-colors',
-                              (a.role || 'full_admin') === 'full_admin'
-                                ? 'bg-blue-600 text-white border-blue-600'
-                                : 'bg-white dark:bg-transparent text-muted-foreground border-blue-200 dark:border-blue-800'
-                            )}
-                          >
-                            Full Admin
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSetAdminRole(a.email, 'section_admin')}
-                            className={cn(
-                              'text-[11px] px-2 py-1 rounded-full border transition-colors',
-                              a.role === 'section_admin'
-                                ? 'bg-blue-600 text-white border-blue-600'
-                                : 'bg-white dark:bg-transparent text-muted-foreground border-blue-200 dark:border-blue-800'
-                            )}
-                          >
-                            Section Admin
-                          </button>
-                        </div>
-
-                        {/* Section picker — only shown for Section Admins */}
-                        {a.role === 'section_admin' && (
-                          <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t border-blue-100 dark:border-blue-900">
-                            {SHOW_SECTIONS.map(sec => {
-                              const checked = (a.sections || []).includes(sec.key);
-                              return (
-                                <button
-                                  key={sec.key}
-                                  type="button"
-                                  onClick={() => handleToggleAdminSection(a.email, sec.key)}
-                                  className={cn(
-                                    'text-[11px] px-2 py-1 rounded-full border transition-colors',
-                                    checked
-                                      ? 'bg-emerald-600 text-white border-emerald-600'
-                                      : 'bg-white dark:bg-transparent text-muted-foreground border-muted-foreground/30'
-                                  )}
-                                >
-                                  {sec.title}
-                                </button>
-                              );
-                            })}
-                            {(a.sections || []).length === 0 && (
-                              <p className="text-[11px] text-amber-600 w-full mt-1">
-                                Pick at least one section, or they won't be able to access anything.
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Add new admin search */}
-              <div>
-                <h4 className="text-sm font-semibold mb-2 flex items-center gap-1.5">
-                  <UserPlus className="h-4 w-4 text-muted-foreground" />
-                  Add New Show Manager
-                </h4>
-                <div className="relative mb-2">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search by name or email..."
-                    value={userSearchQuery}
-                    onChange={(e) => setUserSearchQuery(e.target.value)}
-                    className="pl-10"
-                  />
-                </div>
-
-                {isLoadingUsers ? (
-                  <div className="flex items-center justify-center py-6">
-                    <Loader2 className="h-5 w-5 animate-spin text-blue-500" />
-                  </div>
-                ) : (
-                  <div className="max-h-48 overflow-y-auto border rounded-md divide-y">
-                    {(() => {
-                      const q = userSearchQuery.trim().toLowerCase();
-                      const adminEmails = new Set(pendingAdmins.map(a => a.email?.toLowerCase()));
-                      const filtered = allUsers
-                        .filter(u => !adminEmails.has(u.email?.toLowerCase()))
-                        .filter(u => {
-                          if (!q) return true;
-                          return (
-                            (u.full_name || '').toLowerCase().includes(q) ||
-                            (u.email || '').toLowerCase().includes(q)
-                          );
-                        })
-                        .slice(0, 50);
-
-                      const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userSearchQuery.trim());
-                      const exactMatchExists = allUsers.some(u => u.email?.toLowerCase() === q) || pendingAdmins.some(a => a.email?.toLowerCase() === q);
-
-                      if (filtered.length === 0) {
-                        return (
-                          <div className="px-3 py-4 text-center space-y-2">
-                            <p className="text-xs text-muted-foreground italic">
-                              {q ? `No existing account matches "${userSearchQuery}"` : 'No users available to add.'}
-                            </p>
-                            {looksLikeEmail && !exactMatchExists && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="text-xs"
-                                onClick={() => handleInviteByEmail(userSearchQuery.trim())}
-                              >
-                                <Mail className="h-3 w-3 mr-1.5" />
-                                Invite {userSearchQuery.trim()} as a new show manager
-                              </Button>
-                            )}
-                          </div>
-                        );
-                      }
-                      return filtered.map((u) => (
-                        <button
-                          key={u.user_id}
-                          type="button"
-                          onClick={() => handleAddAdmin(u)}
-                          className="w-full flex items-center justify-between gap-2 px-3 py-2 hover:bg-muted text-left transition-colors"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium truncate">{u.full_name || '(no name)'}</p>
-                            <p className="text-xs text-muted-foreground truncate">{u.email}</p>
-                          </div>
-                          <Plus className="h-4 w-4 text-blue-600 shrink-0" />
-                        </button>
-                      ));
-                    })()}
-                  </div>
-                )}
-                <p className="text-[11px] text-muted-foreground mt-1.5">
-                  Don't see them? Type their full email and invite them — they'll get an email either
-                  way, and a new membership signup link if they don't have an account yet.
-                </p>
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button variant="outline" onClick={handleCloseManageAccess} disabled={isSavingAccess}>
-                Cancel
-              </Button>
-              <Button onClick={handleSaveAdmins} disabled={isSavingAccess} className="bg-blue-500 hover:bg-blue-600 text-white">
-                {isSavingAccess ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</>
-                ) : (
-                  'Save Access'
-                )}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <ManageAccessDialog
+          show={manageAccessShow}
+          open={!!manageAccessShow}
+          onClose={handleCloseManageAccess}
+          onSaved={(admins) => setShows(prev => prev.map(s => (s.id === manageAccessShow?.id ? { ...s, admins } : s)))}
+        />
       </div>
     </>
   );

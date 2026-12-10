@@ -7,6 +7,8 @@ import Navigation from '@/components/Navigation';
 import PatternBookDialogContent from '@/components/customer-portal/PatternBookDialogContent';
 import { supabase } from '@/lib/supabaseClient';
 import { syncShowAndBook } from '@/lib/showBookSync';
+import { fetchBookForShow } from '@/lib/showAccess';
+import SectionAdminButton from '@/components/show/SectionAdminButton';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { useToast } from '@/components/ui/use-toast';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
@@ -41,18 +43,14 @@ const ShowPatternsScoresheetsPage = () => {
 
   const load = useCallback(async () => {
     if (!user || !showId) { setIsLoading(false); return; }
-    const [showRes, booksRes, assocRes] = await Promise.all([
+    const [showRes, linkedBook, assocRes] = await Promise.all([
       supabase.from('projects').select('id, project_name, project_data, user_id').eq('id', showId).single(),
-      supabase
-        .from('projects')
-        .select('*')
-        .eq('user_id', user.id)
-        .eq('project_type', 'pattern_book')
-        .order('created_at', { ascending: false }),
+      // By link to the show, not by owner: a show admin must see the owner's book too.
+      fetchBookForShow(supabase, showId, user.id),
       supabase.from('associations').select('id, abbreviation, name, logo').order('name'),
     ]);
     let showRow = showRes.data || null;
-    let bookRow = (booksRes.data || []).find((b) => bookShowLink(b) === showId) || null;
+    let bookRow = linkedBook && bookShowLink(linkedBook) === showId ? linkedBook : null;
     // Same two-way sync as the show workspace, so opening this page directly
     // (a bookmark, a shared link) still shows the book up to date with the show.
     if (showRow && bookRow) {
@@ -100,7 +98,8 @@ const ShowPatternsScoresheetsPage = () => {
             Back to show
           </Button>
           <span className="truncate text-sm text-muted-foreground">{showName} · Patterns &amp; Scoresheets</span>
-          <Button variant="outline" size="sm" className="ml-auto" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}?from=patterns`)}>
+          <div className="ml-auto"><SectionAdminButton showId={showId} sectionKey="patternsScoresheets" /></div>
+          <Button variant="outline" size="sm" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}?from=patterns`)}>
             <ClipboardList className="mr-1.5 h-4 w-4" />
             Scoring Portal
           </Button>

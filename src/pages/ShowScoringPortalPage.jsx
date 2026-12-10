@@ -5,6 +5,8 @@ import { ArrowLeft, Loader2, ClipboardList, ChevronRight, CheckCircle2, Filter, 
 import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
+import NoResultsAccess from '@/components/results/NoResultsAccess';
+import SectionAdminButton from '@/components/show/SectionAdminButton';
 import { formatSheetDate, formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { supabase } from '@/lib/supabaseClient';
@@ -29,7 +31,7 @@ const readSaved = (key) => {
 const ShowScoringPortalPage = () => {
   const { showId } = useParams();
   const navigate = useNavigate();
-  const { isLoading, show, book, rows } = useShowScoringClasses(showId);
+  const { isLoading, show, book, rows, canPost } = useShowScoringClasses(showId);
   const { toast } = useToast();
   const [completed, setCompleted] = useState({});
   // Posting to the public Results page. postingReady stays false until the posting SQL has been run.
@@ -187,16 +189,21 @@ const ShowScoringPortalPage = () => {
     navigate(`/horse-show-manager/scoring-portal/${showId}/sheet?key=${encodeURIComponent(r.key)}`);
   };
 
+  if (!isLoading && show && !canPost) return <NoResultsAccess />;
+
   return (
     <>
       <Helmet><title>{show?.project_name || 'Show'} - Scoring Portal</title></Helmet>
       <div ref={scrollRef} className="h-[100dvh] overflow-y-auto bg-background">
         <Navigation />
         <div className="mx-auto max-w-7xl px-4 py-4">
-          <Button variant="ghost" size="sm" className="-ml-2 mb-2 text-muted-foreground" onClick={back}>
-            <ArrowLeft className="mr-1.5 h-4 w-4" />
-            Back
-          </Button>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={back}>
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Back
+            </Button>
+            <SectionAdminButton showId={showId} sectionKey="scoringPortal" />
+          </div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
             <ClipboardList className="h-6 w-6" />
             Scoring Portal

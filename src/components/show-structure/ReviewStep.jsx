@@ -52,7 +52,7 @@ const AdminOwnerSection = ({ formData, setFormData, user, profile, isLocked: isL
                     Admin & Owner Assignment
                 </h3>
             </div>
-            <p className="text-sm text-muted-foreground">Must assign Admin and Owner (EquiPatterns members). Both default to creator but can be delegated.</p>
+            <p className="text-sm text-muted-foreground">Must assign Admin and Owner (EquiPatterns members). Both default to creator but can be delegated. Owner, Admin and Second Admin get full access to this whole show: use the email of their EquiPatterns account.</p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-3 p-3 bg-background rounded-md border">

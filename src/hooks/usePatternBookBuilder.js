@@ -5,6 +5,7 @@ import { computeFillPatch, BOOK_FILL_KEYS, syncShowAndBook, withoutExtraClasses,
 import { mergeLatestBookData, copyClassDayMaps } from '@/lib/mergeLatestBookData';
 import { pushDatesToLinked } from '@/lib/linkedDatePush';
 import { NOT_ARCHIVED_FILTER } from '@/lib/archivedProjects';
+import { getShowAccess, fetchAdminShowsAndBooks } from '@/lib/showAccess';
 import { useToast } from '@/components/ui/use-toast';
 import { v4 as uuidv4 } from 'uuid';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
@@ -174,11 +175,13 @@ export const usePatternBookBuilder = (projectId) => {
           ? supabase.from('projects').select('id, project_name, project_type, project_data, status').eq('user_id', user.id).in('project_type', ['show', 'pattern_book']).or(NOT_ARCHIVED_FILTER).order('created_at', { ascending: false })
           : Promise.resolve({ data: [], error: null });
 
-        const [disciplinesRes, associationsRes, divisionsRes, projectsRes] = await Promise.all([
+        const [disciplinesRes, associationsRes, divisionsRes, projectsRes, adminScope] = await Promise.all([
           supabase.from('disciplines').select('*').order('sort_order'),
           supabase.from('associations').select('*').order('position').order('name'),
           supabase.from('divisions').select('*, division_levels(*)').order('sort_order'),
           projectsQuery,
+          // Shows I administer (not own) and their pattern books, so an admin sees the same list as the owner.
+          user ? fetchAdminShowsAndBooks(supabase, user.id) : Promise.resolve({ shows: [], books: [] }),
         ]);
 
         if (disciplinesRes.error) throw disciplinesRes.error;
@@ -208,7 +211,11 @@ export const usePatternBookBuilder = (projectId) => {
           return acc;
         }, {});
         setDivisionsData(divisionsByAssoc);
-        if (projectsRes.data) setExistingProjects(projectsRes.data);
+        if (projectsRes.data) {
+          const ownIds = new Set(projectsRes.data.map((p) => p.id));
+          const adminRows = [...adminScope.shows, ...adminScope.books].filter((p) => !ownIds.has(p.id));
+          setExistingProjects([...projectsRes.data, ...adminRows]);
+        }
 
         if (sanitizedProjectId) {
           // Bind this session to the loaded row so saves update it, never INSERT.
@@ -234,10 +241,10 @@ export const usePatternBookBuilder = (projectId) => {
                 try {
                   const { data: showRow } = await supabase
                     .from('projects')
-                    .select('id, project_name, project_data, user_id')
+                    .select('id, project_name, project_data, user_id, admins')
                     .eq('id', linkedShowId)
                     .maybeSingle();
-                  setLinkedSchedule(showRow ? { showPd: showRow.project_data, canApply: showRow.user_id === user.id } : null);
+                  setLinkedSchedule(showRow ? { showPd: showRow.project_data, canApply: getShowAccess(showRow, user).canManage } : null);
                   if (showRow) {
                     const synced = await syncShowAndBook(
                       supabase,
