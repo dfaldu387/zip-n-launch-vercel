@@ -100,18 +100,21 @@ const handler = async (req: Request): Promise<Response> => {
       ? `Section Admin — ${(sectionTitles && sectionTitles.length > 0) ? sectionTitles.join(", ") : "no sections selected yet"}`
       : "Full Admin";
 
+    // Same title the Manage Access screen uses, so everyone says the same thing.
+    const titleLabel = role === "section_admin" ? "Section Admin" : "Full Admin";
+
     const ctaUrl = hasAccount
       ? `${SITE_URL}/horse-show-manager/show/${showId}`
       : `${SITE_URL}/membership?invite_email=${encodeURIComponent(recipientEmail)}&show=${encodeURIComponent(showId)}&showName=${encodeURIComponent(showName)}`;
     const ctaLabel = hasAccount ? "Open Horse Show Manager" : "Create Your Free Account";
 
     const subject = hasAccount
-      ? `You've been added as a show manager for ${showName}`
-      : `You've been invited to help manage ${showName} on EquiPatterns`;
+      ? `You've been added as a ${titleLabel} for ${showName}`
+      : `You've been invited to be a ${titleLabel} for ${showName} on EquiPatterns`;
 
     const introLine = hasAccount
-      ? `${escapeHtml(grantedByName || "The show owner")} has given you access to help manage <strong>${escapeHtml(showName)}</strong> on EquiPatterns.`
-      : `${escapeHtml(grantedByName || "The show owner")} wants your help managing <strong>${escapeHtml(showName)}</strong> on EquiPatterns. Create a free account to get access — no paid plan needed for show-manager access.`;
+      ? `${escapeHtml(grantedByName || "The show owner")} has made you a <strong>${titleLabel}</strong> for <strong>${escapeHtml(showName)}</strong> on EquiPatterns.`
+      : `${escapeHtml(grantedByName || "The show owner")} has invited you to be a <strong>${titleLabel}</strong> for <strong>${escapeHtml(showName)}</strong> on EquiPatterns. Create a free account to get access — no paid plan needed for ${titleLabel} access.`;
 
     const response = await fetch("https://api.postmarkapp.com/email", {
       method: "POST",
@@ -141,7 +144,7 @@ const handler = async (req: Request): Promise<Response> => {
             <td bgcolor="#2563eb" style="background-color: #2563eb; background-image: linear-gradient(135deg, #1d4ed8, #3b82f6); padding: 36px 30px; text-align: center;">
               <p style="margin: 0 0 6px; color: #bfdbfe; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; font-weight: 600;">EquiPatterns</p>
               <h1 style="margin: 0; font-size: 26px; line-height: 34px; font-weight: 700; color: #ffffff;">
-                ${recipientName ? `Hi ${escapeHtml(recipientName)},` : "You've been added as a show manager"}
+                ${recipientName ? `Hi ${escapeHtml(recipientName)},` : `You've been added as a ${titleLabel}`}
               </h1>
             </td>
           </tr>

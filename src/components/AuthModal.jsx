@@ -14,7 +14,6 @@ import { Loader2, Eye, EyeOff, User, MapPin, Award, Users, ChevronRight, Chevron
 import { motion, AnimatePresence } from 'framer-motion';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
 
 // US States list
 const US_STATES = [
@@ -412,7 +411,7 @@ const AuthModal = () => {
     };
 
     const renderSignUpStep2 = () => (
-        <ScrollArea className="h-[400px] pr-3">
+        <div className="sm:h-[400px] sm:overflow-y-auto sm:pr-3">
             <div className="space-y-4">
                 {/* Profile Picture */}
                 <div className="space-y-2">
@@ -584,7 +583,7 @@ const AuthModal = () => {
                     )}
                 </div>
             </div>
-        </ScrollArea>
+        </div>
     );
 
     // Judge associations list for Step 3
@@ -608,7 +607,7 @@ const AuthModal = () => {
     ];
 
     const renderSignUpStep3 = () => (
-        <ScrollArea className="h-[400px] pr-3">
+        <div className="sm:h-[400px] sm:overflow-y-auto sm:pr-3">
             <div className="space-y-4">
                 {/* Section Header */}
                 <div className="space-y-1">
@@ -688,11 +687,11 @@ const AuthModal = () => {
                     </div>
                 )}
             </div>
-        </ScrollArea>
+        </div>
     );
 
     const renderSignUpStep4 = () => (
-        <ScrollArea className="h-[400px] pr-3">
+        <div className="sm:h-[400px] sm:overflow-y-auto sm:pr-3">
             <div className="space-y-4">
                 <div className="flex items-center justify-between">
                     <Label className="text-sm font-medium">Your Horses</Label>
@@ -828,12 +827,12 @@ const AuthModal = () => {
                     </div>
                 </div>
             </div>
-        </ScrollArea>
+        </div>
     );
 
     return (
         <Dialog open={isAuthModalOpen} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-lg p-0 overflow-hidden">
+            <DialogContent className="sm:max-w-lg p-0">
                 <AnimatePresence initial={false} mode="wait">
                     {view === 'tabs' && (
                         <motion.div key="tabs" initial="initial" animate="in" exit="out" variants={pageVariants} transition={pageTransition}>
