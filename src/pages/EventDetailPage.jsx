@@ -4,7 +4,7 @@ import { hasEntryData } from '@/lib/resultsUtils';
 import { classNumbersShown } from '@/lib/showBillUtils';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Calendar, MapPin, Award, BookOpen, Share2, Twitter, Facebook, ExternalLink, Clock, Users, Trophy, Loader2, Building2, Mail, Phone, FileText, Image as ImageIcon, ZoomIn, Download, Printer, ShoppingCart } from 'lucide-react';
+import { Calendar, MapPin, Award, BookOpen, Share2, Twitter, Facebook, ExternalLink, Clock, Users, Trophy, Loader2, Building2, Mail, Phone, FileText, Image as ImageIcon, ZoomIn, Download, Printer, ShoppingCart, Wrench } from 'lucide-react';
 import Navigation from '@/components/Navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -23,6 +23,7 @@ import { isHiddenOnPublicPage, publicText, mapsUrl, formatShowDate, publicLogo, 
 import PublicContactCards from '@/components/public/PublicContactCards';
 import PublicScheduleCard from '@/components/public/PublicScheduleCard';
 import PublicMaintenanceCard from '@/components/public/PublicMaintenanceCard';
+import { groundsRequestsOpen, localToday } from '@/lib/maintenanceRequests';
 import { toLibraryPatternId } from '@/lib/patternEntryStatus';
 
 // Some patterns are organizer-uploaded PDFs (custom requests) rather than database
@@ -769,6 +770,15 @@ const EventDetailPage = () => {
                       <a href={event.website || event.show_website || event.showWebsite} target="_blank" rel="noopener noreferrer">
                         <ExternalLink className="h-4 w-4 mr-2" /> Visit Official Website
                       </a>
+                    </Button>
+                  )}
+                  {/* Report a grounds problem — always the LAST action. Shows only when the office
+                      switched it on and today is between move-in and move-out. */}
+                  {event.isFromProjects && groundsRequestsOpen(projectData, localToday()) && (
+                    <Button asChild variant="outline" size="sm" className="w-full">
+                      <Link to={`/show/${event.id}/grounds-request`}>
+                        <Wrench className="h-4 w-4 mr-2" /> Report a grounds problem
+                      </Link>
                     </Button>
                   )}
                   <p className="text-xs text-muted-foreground pt-2 text-center">Share this event:</p>

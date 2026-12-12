@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { cn } from '@/lib/utils';
 import {
     MAINTENANCE_STATUSES, statusLabel, nextAction, statusPatch, sortRequests, countByStatus, cleanRequestInput,
+    isOpenStatus, canNeedFurtherRepairs,
 } from '@/lib/maintenanceRequests';
 
 // Grounds maintenance requests (Robert 2026-11-19). The office adds a request, acknowledges
@@ -22,6 +23,8 @@ import {
 const STATUS_STYLE = {
     new: 'bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-500/15 dark:text-rose-300',
     acknowledged: 'bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300',
+    out_for_repair: 'bg-sky-100 text-sky-700 border-sky-300 dark:bg-sky-500/15 dark:text-sky-300',
+    further_repairs: 'bg-red-600 text-white border-red-700',
     done: 'bg-emerald-100 text-emerald-700 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300',
     cancelled: 'bg-muted text-muted-foreground border-border',
 };
@@ -35,13 +38,15 @@ const EMPTY_FORM = { title: '', location: '', details: '', reported_by: '', cont
 const RequestCard = ({ r, busy, onStatus, onPublic, onDelete }) => {
     const action = nextAction(r.status);
     const finished = r.status === 'done' || r.status === 'cancelled';
+    const further = r.status === 'further_repairs';
     return (
-        <Card className={cn(r.priority === 'urgent' && !finished && 'border-rose-300 dark:border-rose-500/40')}>
+        <Card className={cn(r.priority === 'urgent' && !finished && 'border-rose-300 dark:border-rose-500/40', further && 'border-2 border-red-600 bg-red-50/60 dark:bg-red-950/20')}>
             <CardContent className="p-4 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                             <p className="font-semibold leading-tight">{r.title}</p>
+                            {r.source === 'customer' && <Badge variant="outline" className="text-[10px]">From customer</Badge>}
                             {r.priority === 'urgent' && !finished && (
                                 <Badge variant="outline" className="text-[10px] border-rose-300 text-rose-600 gap-1"><AlertTriangle className="h-3 w-3" /> Urgent</Badge>
                             )}
@@ -62,8 +67,10 @@ const RequestCard = ({ r, busy, onStatus, onPublic, onDelete }) => {
 
                 <p className="text-[11px] text-muted-foreground">
                     Added {fmt(r.created_at)}
-                    {r.acknowledged_at && ` · Acknowledged ${fmt(r.acknowledged_at)}`}
-                    {r.done_at && ` · Done ${fmt(r.done_at)}`}
+                    {r.acknowledged_at && ` · Received ${fmt(r.acknowledged_at)}`}
+                    {r.out_for_repair_at && ` · Out for repair ${fmt(r.out_for_repair_at)}`}
+                    {r.further_at && ` · Further repairs ${fmt(r.further_at)}`}
+                    {r.done_at && ` · Repaired ${fmt(r.done_at)}`}
                 </p>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
@@ -80,10 +87,15 @@ const RequestCard = ({ r, busy, onStatus, onPublic, onDelete }) => {
                                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CheckCircle2 className="h-4 w-4 mr-1" />{action.label}</>}
                             </Button>
                         )}
+                        {canNeedFurtherRepairs(r.status) && (
+                            <Button type="button" size="sm" variant="outline" className="h-8 border-red-300 text-red-700 hover:bg-red-50" disabled={busy} onClick={() => onStatus(r, 'further_repairs')}>
+                                <AlertTriangle className="h-4 w-4 mr-1" />Further repairs necessary
+                            </Button>
+                        )}
                         {(r.status === 'done' || r.status === 'cancelled') && (
                             <Button type="button" size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => onStatus(r, 'new')}>Reopen</Button>
                         )}
-                        {r.status !== 'cancelled' && r.status !== 'done' && (
+                        {isOpenStatus(r.status) && (
                             <Button type="button" size="sm" variant="ghost" className="h-8 text-muted-foreground" disabled={busy} onClick={() => onStatus(r, 'cancelled')}>Cancel request</Button>
                         )}
                         <Button type="button" size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-rose-600" title="Delete this request" aria-label="Delete this request" disabled={busy} onClick={() => onDelete(r)}>
@@ -120,7 +132,7 @@ const MaintenancePanel = ({ showId }) => {
 
     const counts = useMemo(() => countByStatus(rows), [rows]);
     const shown = useMemo(() => {
-        const list = filter === 'all' ? rows : filter === 'open' ? rows.filter((r) => r.status === 'new' || r.status === 'acknowledged') : rows.filter((r) => r.status === filter);
+        const list = filter === 'all' ? rows : filter === 'open' ? rows.filter((r) => isOpenStatus(r.status)) : rows.filter((r) => r.status === filter);
         return sortRequests(list);
     }, [rows, filter]);
 
@@ -131,6 +143,12 @@ const MaintenancePanel = ({ showId }) => {
         if (error) { toast({ title: 'Could not save', description: error.message, variant: 'destructive' }); return; }
         setRows((prev) => prev.map((x) => (x.id === r.id ? data : x)));
         if (okText) toast({ title: okText });
+        // Customer requests: tell them when it is repaired or more work is needed (never blocks the save).
+        if (r.source === 'customer' && (fields.status === 'done' || fields.status === 'further_repairs')) {
+            const kind = fields.status === 'done' ? 'repaired' : 'further_repairs';
+            supabase.functions.invoke('send-grounds-request-email', { body: { requestId: r.id, kind } })
+                .catch((e) => console.error('Grounds request email failed:', e));
+        }
     };
 
     const changeStatus = (r, to) => patch(r, statusPatch(to), `${r.title}: ${statusLabel(to)}`);
@@ -188,7 +206,7 @@ const MaintenancePanel = ({ showId }) => {
                 )}
             </div>
             <p className="text-sm text-muted-foreground">
-                Keep track of grounds problems. Acknowledge a request when you have seen it, mark it done when fixed.
+                Keep track of grounds problems. Mark a request Received when you have seen it, Out for repair when work starts, and Repaired when fixed. If more work is needed, press Further repairs necessary: it stays open as a red line.
                 Turn on <strong>Show on Event page</strong> to tell exhibitors about it. Only the problem and the place are shown, never who reported it.
             </p>
 

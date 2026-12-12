@@ -2,6 +2,7 @@ import React from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { Globe, EyeOff, Copy, ExternalLink, Check } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
 import { cn } from '@/lib/utils';
@@ -42,6 +43,8 @@ const EventPagePublishCard = ({ pd, onChange, showId, status, className }) => {
     const chart = pd?.stallingService?.chartPublish;
     const chartLive = !!chart?.enabled;
     const eventUrl = `${window.location.origin}/event-detail/${showId}`;
+    const groundsOn = pd?.publicPage?.groundsRequestsEnabled === true;
+    const groundsDates = !!(pd?.stallingService?.moveInDate && pd?.stallingService?.moveOutDate);
 
     const set = (value) => {
         if (value === published && pd?.publicPage?.eventPublished === value) return;
@@ -133,6 +136,17 @@ const EventPagePublishCard = ({ pd, onChange, showId, status, className }) => {
                         live={chartLive}
                         offText="Hidden"
                     />
+                </div>
+                <div className="rounded-md border px-3 py-2 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                        <p className="text-sm font-medium">Grounds requests</p>
+                        <p className="text-[11px] text-muted-foreground">
+                            Adds &ldquo;Report a grounds problem&rdquo; as the last action on the event page. It shows only from move-in to move-out.
+                            {groundsOn && !groundsDates && <span className="text-amber-700"> Set the move-in and move-out dates first (Booking &amp; Stall Management), or it will stay hidden.</span>}
+                        </p>
+                    </div>
+                    <Switch checked={groundsOn} aria-label="Grounds requests on the event page"
+                        onCheckedChange={(v) => onChange(cur => ({ ...cur, groundsRequestsEnabled: v }))} />
                 </div>
                 <p className="text-[11px] text-muted-foreground">
                     Each action button on the event page appears only when its own item above is Published, so you can publish the event page first and turn the others on later.

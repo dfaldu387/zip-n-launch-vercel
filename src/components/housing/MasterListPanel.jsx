@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -23,6 +23,7 @@ import { AssignedChips, HorseChips } from '@/components/housing/AssignedChips';
 import { getSupplyStage, getSupplyLastUpdate, getItemStatus, SUPPLY_STAGES } from '@/lib/supplyStatus';
 import { getHorseSlots, healthStatus, describeRequestResult, isRequestable, getRequiredKinds } from '@/lib/horseDocs';
 import { useToast } from '@/components/ui/use-toast';
+import { requestMatchesRow, statusLabel as groundsStatusLabel } from '@/lib/maintenanceRequests';
 import { HorseHealthDocs, HealthBadge } from '@/components/housing/HorseHealthDocs';
 
 const fmtMoney = (n) => `$${(Number(n) || 0).toFixed(2)}`;
@@ -402,7 +403,7 @@ const SupplyFulfillmentBox = ({ row, isCurrent, showTitle, showId, deliverySecre
 // One row (collapsed + expandable detail) — its own component so Edit/Delete
 // can hold local draft/confirm state without re-rendering the whole table.
 const MasterListRow = ({
-    r, isOpen, onToggleExpand, supplyOrders = [], showId, deliverySecrets = {},
+    r, isOpen, onToggleExpand, supplyOrders = [], groundsRequests = [], showId, deliverySecrets = {},
     horseDocSecrets = {}, onEnsureHorseDocSecret, onRequestHorseDocs, onUpdateFields, docKinds,
     onUpdateField, onRecordPayment, onStatusChange, onRemove, onDownloadInvoice, onEmailInvoice, invoicingId, onLogActivity,
 }) => {
@@ -947,6 +948,34 @@ const MasterListRow = ({
                                 </div>
                             )}
 
+                            {/* Grounds requests for this stall (Housing -> Grounds Maintenance). Its own
+                                fulfillment item, separate from supplies. Read-only here: the office changes
+                                the status in the Grounds Maintenance tab. */}
+                            {groundsRequests.length > 0 && (
+                                <div className="mb-3 rounded-md border bg-background/60 p-2.5">
+                                    <p className="font-semibold text-foreground mb-1">Grounds Requests</p>
+                                    <div className="space-y-1.5">
+                                        {groundsRequests.map(g => (
+                                            <div key={g.id} className={cn('flex flex-wrap items-center justify-between gap-2 rounded px-2 py-1.5',
+                                                g.status === 'further_repairs' ? 'border border-red-600 bg-red-50 dark:bg-red-950/30' : 'bg-muted/40')}>
+                                                <div className="min-w-0">
+                                                    <p className="font-medium">{g.title}</p>
+                                                    <p className="text-[11px] text-muted-foreground">
+                                                        {g.location && `${g.location} · `}Requested {fmtDateTime(g.created_at)}
+                                                        {g.reported_by && ` by ${g.reported_by}`}
+                                                    </p>
+                                                </div>
+                                                <Badge variant="outline" className={cn('text-[10px] whitespace-nowrap',
+                                                    g.status === 'further_repairs' && 'bg-red-600 text-white border-red-700',
+                                                    g.status === 'done' && 'border-emerald-300 text-emerald-700')}>
+                                                    {groundsStatusLabel(g.status)}
+                                                </Badge>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
                             {/* Notes | Supply Fulfillment (middle) | Activity Log. Fulfillment has one row
                                 per line item, each with its own stage, since a delivery can reach the
                                 Shavings before the Hay. */}
@@ -1062,6 +1091,20 @@ const MasterListPanel = ({
     const [assignFilter, setAssignFilter] = useState('all'); // all | assigned | partial | unassigned
     const [supplyFilter, setSupplyFilter] = useState('all'); // all | none | <SUPPLY_STAGES key>
     const [sort, setSort] = useState({ key: 'name', dir: 'asc' });
+    // Grounds requests for this show; each one is listed under its stall in the row detail.
+    // A missing table or no access just means no lines, never an error on the Master List.
+    const [groundsRequests, setGroundsRequests] = useState([]);
+    useEffect(() => {
+        if (!showId) return undefined;
+        let cancelled = false;
+        (async () => {
+            const { data, error } = await supabase.from('maintenance_requests')
+                .select('id,title,location,status,created_at,reported_by,barn_name,stall_number,requester_email')
+                .eq('show_id', showId).order('created_at', { ascending: false });
+            if (!cancelled && !error) setGroundsRequests(data || []);
+        })();
+        return () => { cancelled = true; };
+    }, [showId]);
     // Rows the user has expanded (independent — several can be open at once).
     const [expandedIds, setExpandedIds] = useState(() => new Set());
     const toggleExpanded = (id) => setExpandedIds(prev => {
@@ -1522,6 +1565,7 @@ const MasterListPanel = ({
                                     isOpen={expandedIds.has(r.booking.id)}
                                     onToggleExpand={() => toggleExpanded(r.booking.id)}
                                     supplyOrders={supplyOrdersByEmail.get(customerKey(r)) || []}
+                                    groundsRequests={groundsRequests.filter(g => g.status !== 'cancelled' && requestMatchesRow(g, r.stallPlaces, r.booking?.email))}
                                     showId={showId}
                                     deliverySecrets={deliverySecrets}
                                     horseDocSecrets={horseDocSecrets}

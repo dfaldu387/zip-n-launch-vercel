@@ -2,7 +2,7 @@ import React from 'react';
 import { Wrench, MapPin } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { statusLabel } from '@/lib/maintenanceRequests';
+import { publicStatusLabel } from '@/lib/maintenanceRequests';
 
 // Public "Grounds notices" card (Robert 2026-11-19). `notices` comes from
 // get_public_maintenance_notices: only requests the office chose to publish, and only
@@ -10,6 +10,8 @@ import { statusLabel } from '@/lib/maintenanceRequests';
 const STATUS_STYLE = {
   new: 'border-rose-300 text-rose-600',
   acknowledged: 'border-amber-300 text-amber-600',
+  out_for_repair: 'border-sky-300 text-sky-600',
+  further_repairs: 'border-amber-300 text-amber-600',
   done: 'border-emerald-300 text-emerald-600',
 };
 
@@ -29,7 +31,7 @@ const PublicMaintenanceCard = ({ notices }) => {
               {n.location && <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5"><MapPin className="h-3 w-3 shrink-0" /> {n.location}</p>}
             </div>
             <Badge variant="outline" className={`text-[11px] whitespace-nowrap ${STATUS_STYLE[n.status] || ''}`}>
-              {n.status === 'new' ? 'Reported' : statusLabel(n.status)}
+              {publicStatusLabel(n.status)}
             </Badge>
           </div>
         ))}
