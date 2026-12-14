@@ -64,6 +64,7 @@ import SupplyDeliveryMap from '@/components/housing/SupplyDeliveryMap';
 const AnalyticsCharts = lazy(() => import('@/components/housing/AnalyticsCharts'));
 const HousingCalendarPanel = lazy(() => import('@/components/housing/HousingCalendarSwitch'));
 const MaintenancePanel = lazy(() => import('@/components/housing/MaintenancePanel'));
+const NotificationSettingsPanel = lazy(() => import('@/components/housing/NotificationSettingsPanel'));
 import { AssignedChips, HorseChips } from '@/components/housing/AssignedChips';
 import { getRequestedStallCount, getAssignedStallsForBooking, assignStallToBooking, unassignBookingStalls, getLiveBookingIds, isStallHeld } from '@/lib/stallAssignment';
 import { campingTypeDeleteBlock, bookedQtyByType, campingTypeLabel, paintCampingType, getCampingTypes, areaFieldsFromTypes, campingTypeTotal, updateCampingType, duplicateCampingType, removeCampingType, newCampingType, assignedCountByType } from '@/lib/rvCampingTypes';
@@ -76,6 +77,7 @@ import { printSupplyBarnReport } from '@/lib/supplyBarnReportPrint';
 import { SUPPLY_STAGES, baseItemName, stageIndexOf, isDelivered, getSupplyLineItems, getItemStatus, buildLoadSheet, buildSupplyByBarn, unitLookup, computeItemStageUpdates, orderHasItemAtStage, orderHasOutstandingItem, getDeliveryProgress, getItemStage } from '@/lib/supplyStatus';
 import { printLoadSheet } from '@/lib/loadSheetPrint';
 import { newDeliverySecret } from '@/lib/deliveryLink';
+import { syncSecrets } from '@/lib/notificationContacts';
 import { newHorseDocSecret } from '@/lib/horseDocLink';
 import { normalizeRequiredDocs, HORSE_DOC_KINDS } from '@/lib/horseDocs';
 import { sendStallInvoice } from '@/lib/housingCheckout';
@@ -4475,11 +4477,32 @@ const ExtraRvFeeRow = ({ fee, rvAreas, onUpdateField, onRemove }) => {
 
 // ── Main Dashboard ──
 
-const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUpdateBookingFields, onSaveDeliverySecrets, onSaveHorseDocSecrets, projectId, onUpdateBarns, onUpdateRvAreas, onUpdateCover, onAddBookingImmediate, onRemoveBookingImmediate, onUpdateDayNote, sectionSelectContainer, brandingContent }) => {
+// Every tab value the section menu can open (used to accept ?section= from the address).
+const HOUSING_SECTION_VALUES = [
+    'inventory', 'fees', 'pricing', 'branding', 'notifications',
+    'masterlist', 'assign', 'charts', 'supplyorders', 'calendar', 'maintenance', 'analytics',
+];
+
+const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUpdateBookingFields, onSaveDeliverySecrets, onSaveHorseDocSecrets, onSaveNotificationContacts, projectId, onUpdateBarns, onUpdateRvAreas, onUpdateCover, onAddBookingImmediate, onRemoveBookingImmediate, onUpdateDayNote, sectionSelectContainer, brandingContent }) => {
     const pd = show.project_data || {};
     const { toast } = useToast();
     const { profile, refreshProfile } = useAuth();
-    const [activeSection, setActiveSection] = useState('inventory');
+    // The open tab is kept in the address (?section=notifications), so a reload — or a
+    // link — opens the same tab instead of jumping back to Inventory.
+    const [activeSection, setActiveSectionState] = useState(() => {
+        try {
+            const want = new URLSearchParams(window.location.search).get('section');
+            return want && HOUSING_SECTION_VALUES.includes(want) ? want : 'inventory';
+        } catch { return 'inventory'; }
+    });
+    const setActiveSection = useCallback((value) => {
+        setActiveSectionState(value);
+        try {
+            const url = new URL(window.location.href);
+            url.searchParams.set('section', value);
+            window.history.replaceState(window.history.state, '', url);
+        } catch { /* address bar not available — the tab still switches */ }
+    }, []);
     const [supplyView, setSupplyView] = useState('list'); // Hay & Shavings tab: 'list' | 'map'
 
     // Load Sheet — Robert: "check boxes ... and it makes a load sheet." Which
@@ -6387,6 +6410,7 @@ const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUp
                 { value: 'fees', label: 'Fees' },
                 { value: 'pricing', label: 'Pricing Summary' },
                 { value: 'branding', label: 'Event Branding & Public Links' },
+                { value: 'notifications', label: 'Notification Settings' },
             ],
         },
         {
@@ -6459,7 +6483,7 @@ const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUp
                 this generic row would just repeat the same numbers a second time. */}
             {activeSection === 'supplyorders' ? (
                 <SupplyOrderStatTiles {...supplyOrderCounts} />
-            ) : activeSection !== 'masterlist' && activeSection !== 'branding' && activeSection !== 'calendar' && activeSection !== 'maintenance' && (
+            ) : activeSection !== 'masterlist' && activeSection !== 'branding' && activeSection !== 'notifications' && activeSection !== 'calendar' && activeSection !== 'maintenance' && (
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                     {sectionStats.map((stat, i) => {
                         const palette = STAT_COLOR_PALETTE[i % STAT_COLOR_PALETTE.length];
@@ -6596,6 +6620,20 @@ const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUp
                 {/* ── Event Branding & Public Links — cover image + public booking link ── */}
                 <TabsContent value="branding" className="mt-4 min-w-0">
                     {brandingContent}
+                </TabsContent>
+
+                {/* ── Notification Settings — who gets which email (kept editable once published,
+                    like Branding, because contacts change during the show) ── */}
+                <TabsContent value="notifications" className="mt-4 min-w-0">
+                    <Suspense fallback={<div className="py-8 text-center text-sm text-muted-foreground">Loading settings…</div>}>
+                        <NotificationSettingsPanel
+                            saved={show.project_data?.notificationContacts}
+                            secrets={show.project_data?.notificationSecrets}
+                            showId={show.id}
+                            supplies={supplies}
+                            onSave={onSaveNotificationContacts}
+                        />
+                    </Suspense>
                 </TabsContent>
 
                 {/* ── Inventory Tab — Livestock Housing only (counts + layouts) ── */}
@@ -8568,6 +8606,19 @@ const HousingGroundsManagerPage = () => {
         });
     }, [selectedShowId, commitShowData]);
 
+    // Operational contacts (Notification Settings). Saved on their own key, on top of
+    // the newest saved copy, so nothing else on the show is touched.
+    const saveNotificationContacts = useCallback(async (contacts) => {
+        if (!selectedShowId) return;
+        await commitShowData(latest => ({
+            data: {
+                ...latest,
+                notificationContacts: contacts,
+                notificationSecrets: syncSecrets(contacts, latest.notificationSecrets),
+            },
+        }));
+    }, [selectedShowId, commitShowData]);
+
     // Horse health upload links (one secret per booking, created the first time the
     // office copies or emails that booking's link). Kept in their own map on the show,
     // never on the booking. A secret that already exists is kept, so a link sent
@@ -8822,6 +8873,7 @@ const HousingGroundsManagerPage = () => {
                                 onUpdateBookingFields={updateBookingFieldsImmediate}
                                 onSaveDeliverySecrets={saveDeliverySecrets}
                                 onSaveHorseDocSecrets={saveHorseDocSecrets}
+                                onSaveNotificationContacts={saveNotificationContacts}
                                 projectId={selectedShowId}
                                 onUpdateBarns={updateBarnsImmediate}
                                 onUpdateRvAreas={updateRvAreasImmediate}

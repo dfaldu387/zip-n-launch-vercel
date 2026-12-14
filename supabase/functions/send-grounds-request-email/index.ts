@@ -3,13 +3,15 @@
 // Deploy by pasting this ONE file into the Supabase dashboard (Edge Functions ->
 // Create function -> name: send-grounds-request-email). No imports from _shared.
 //
-// Body: { requestId, kind: "received" | "repaired" | "further_repairs", showName? }
+// Body: { requestId, kind: "received" | "repaired" | "further_repairs", notify?: { showId, contactId, secret } }
 //
 // * "received": sent by the customer's own browser right after they send the form (no login).
 //   It is allowed ONCE per request and only within 15 minutes of it being created, so it cannot
 //   be used to spam anyone.
-// * "repaired" / "further_repairs": sent when the office changes the status. The caller must be
-//   signed in and able to see the request (the table's row-level security decides).
+// * "repaired" / "further_repairs": sent when the status changes. Either the caller is signed in and
+//   able to see the request (the table's row-level security decides), OR the call carries the
+//   private link of a grounds contact (notify: { showId, contactId, secret }), which is checked
+//   here against the show's saved contacts and secrets (no login needed for field staff).
 // * The recipient, name and text ALWAYS come from the saved request, never from the call.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.7";
@@ -75,7 +77,7 @@ serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     if (!POSTMARK_API_TOKEN) return json({ error: "Email service not configured" }, 500);
-    const { requestId, kind } = await req.json();
+    const { requestId, kind, notify, timeZone } = await req.json();
     const copy = COPY[String(kind)];
     if (!requestId || !copy) return json({ error: "Missing request data." }, 400);
 
@@ -90,21 +92,41 @@ serve(async (req: Request): Promise<Response> => {
       const fresh = Date.now() - new Date(row.created_at).getTime() < 15 * 60 * 1000;
       if (row.received_emailed_at || !fresh) return json({ success: true, skipped: "already_sent" });
     } else {
-      // Staff only: they must be able to read this request through row-level security.
-      const authHeader = req.headers.get("Authorization") ?? "";
-      const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
-      if (!token || token === anonKey) return json({ error: "You must be signed in to do that." }, 401);
-      const asCaller = createClient(url, anonKey, { global: { headers: { Authorization: authHeader } } });
-      const { data: visible } = await asCaller.from("maintenance_requests").select("id, status").eq("id", requestId).maybeSingle();
-      if (!visible) return json({ error: "You do not have access to this request." }, 403);
-      if (visible.status !== kind && !(kind === "repaired" && visible.status === "done")) {
-        return json({ success: true, skipped: "status_changed" });
+      // Staff only. Two ways in: a private grounds link, or a signed-in office user.
+      let currentStatus: string | null = null;
+      if (notify && notify.showId && notify.contactId && notify.secret) {
+        if (notify.showId !== row.show_id) return json({ error: "This link is not valid." }, 403);
+        const { data: proj } = await admin.from("projects").select("project_data").eq("id", row.show_id).maybeSingle();
+        const pd = proj?.project_data || {};
+        const contact = (Array.isArray(pd.notificationContacts) ? pd.notificationContacts : [])
+          .find((c: any) => c && c.id === notify.contactId && c.kind === "grounds");
+        const secret = pd.notificationSecrets?.[notify.contactId];
+        if (!contact || !secret || secret !== notify.secret) return json({ error: "This link is not valid." }, 403);
+        currentStatus = row.status;
+      } else {
+        // The caller must be able to read this request through row-level security.
+        const authHeader = req.headers.get("Authorization") ?? "";
+        const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+        if (!token || token === anonKey) return json({ error: "You must be signed in to do that." }, 401);
+        const asCaller = createClient(url, anonKey, { global: { headers: { Authorization: authHeader } } });
+        const { data: visible } = await asCaller.from("maintenance_requests").select("id, status").eq("id", requestId).maybeSingle();
+        if (!visible) return json({ error: "You do not have access to this request." }, 403);
+        currentStatus = visible.status;
       }
+      // Only send the email that matches where the request is now.
+      const expected = kind === "repaired" ? "done" : kind;
+      if (currentStatus !== expected) return json({ success: true, skipped: "status_changed" });
     }
 
     const { data: project } = await admin.from("projects").select("project_name").eq("id", row.show_id).maybeSingle();
     const showName = project?.project_name || "the show";
-    const when = new Date(row.created_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    // The browser tells us its time zone so the time matches what the person sees on screen.
+    // The zone name is shown (e.g. "3:42 PM EST") so it is never ambiguous. Falls back to UTC.
+    const fmt = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" } as const;
+    const created = new Date(row.created_at);
+    let when: string;
+    try { when = created.toLocaleString("en-US", { ...fmt, timeZone: String(timeZone || "UTC") }); }
+    catch { when = created.toLocaleString("en-US", { ...fmt, timeZone: "UTC" }); }
 
     const response = await fetch("https://api.postmarkapp.com/email", {
       method: "POST",

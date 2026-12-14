@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { Loader2, Wrench, ArrowLeft, CheckCircle2, Lock } from 'lucide-react';
+import { Loader2, Wrench, ArrowLeft, CheckCircle2, Lock, Camera } from 'lucide-react';
 
 import Navigation from '@/components/Navigation';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
+import { shrinkPhoto, newPhotoName } from '@/lib/shrinkPhoto';
 
 // "Report a grounds problem" (Robert 2026-12-11). A customer tells the show office about a
 // problem at their stall. It only works while the office has switched Grounds requests on and
@@ -28,6 +29,7 @@ const GroundsRequestPage = () => {
     const [barns, setBarns] = useState([]);
     const [sending, setSending] = useState(false);
     const [done, setDone] = useState(null);
+    const [photo, setPhoto] = useState(null);
     const [form, setForm] = useState({ title: '', details: '', barn: '', stall: '', name: '', email: '', phone: '' });
 
     useEffect(() => {
@@ -72,9 +74,28 @@ const GroundsRequestPage = () => {
             });
             if (error) throw error;
             // The request is saved; a mail problem must not look like a failed request.
-            try { await supabase.functions.invoke('send-grounds-request-email', { body: { requestId: data, kind: 'received' } }); }
+            try { await supabase.functions.invoke('send-grounds-request-email', { body: { requestId: data, kind: 'received', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } }); }
             catch (mailErr) { console.error('Grounds request email failed:', mailErr); }
-            setDone({ id: data, email: form.email.trim() });
+            // Optional photo. The request is already saved, so a photo problem is only a note.
+            let photoSaved = null;
+            if (photo) {
+                try {
+                    const blob = await shrinkPhoto(photo);
+                    const name = newPhotoName();
+                    const { error: upErr } = await supabase.storage.from('grounds-photos')
+                        .upload(`${showId}/${data}/customer/${name}`, blob, { contentType: 'image/jpeg' });
+                    if (upErr) throw upErr;
+                    const { error: recErr } = await supabase.rpc('add_grounds_photo', {
+                        p_show_id: showId, p_request_id: data, p_credential: 'customer', p_file: name,
+                    });
+                    if (recErr) throw recErr;
+                    photoSaved = true;
+                } catch (photoErr) {
+                    console.error('Grounds photo failed:', photoErr);
+                    photoSaved = false;
+                }
+            }
+            setDone({ id: data, email: form.email.trim(), photoSaved });
         } catch (err) {
             toast({ title: 'Could not send the request', description: err.message || 'Please try again.', variant: 'destructive' });
         } finally {
@@ -104,6 +125,7 @@ const GroundsRequestPage = () => {
                         <CheckCircle2 className="h-8 w-8 mx-auto text-emerald-600" />
                         <p className="text-lg font-semibold">Request sent</p>
                         <p className="text-sm text-muted-foreground">The show office has your request. We will email <strong>{done.email}</strong> when it is received and again when it is repaired.</p>
+                        {done.photoSaved === false && <p className="text-xs text-amber-700">Your photo could not be uploaded, but your request was sent.</p>}
                         <Button asChild variant="outline" className="mt-2"><Link to={`/event-detail/${showId}`}>Back to event</Link></Button>
                     </CardContent></Card>
                 ) : (
@@ -137,6 +159,16 @@ const GroundsRequestPage = () => {
                             <div className="space-y-1">
                                 <Label htmlFor="gr-details">More details</Label>
                                 <Textarea id="gr-details" rows={3} maxLength={2000} value={form.details} onChange={set('details')} />
+                            </div>
+                            <div className="space-y-1">
+                                <Label>Photo <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                                <label className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm cursor-pointer">
+                                    <Camera className="h-4 w-4" />
+                                    {photo ? 'Change photo' : 'Add a photo'}
+                                    <input type="file" accept="image/*" className="hidden"
+                                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setPhoto(f); }} />
+                                </label>
+                                {photo && <p className="text-xs text-emerald-700">{photo.name} will be sent with your request.</p>}
                             </div>
                             <div className="grid gap-3 sm:grid-cols-2">
                                 <div className="space-y-1">

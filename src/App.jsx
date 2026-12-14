@@ -92,6 +92,7 @@ const PublicStallingChartPage = lazy(() => import('@/pages/PublicStallingChartPa
 const QuickSupplyOrderPage = lazy(() => import('@/pages/QuickSupplyOrderPage'));
 const GroundsRequestPage = lazy(() => import('@/pages/GroundsRequestPage'));
 const DeliveryLinePage = lazy(() => import('@/pages/DeliveryLinePage'));
+const NotifyLinkPage = lazy(() => import('@/pages/NotifyLinkPage'));
 const DeliverySheetPage = lazy(() => import('@/pages/DeliverySheetPage'));
 const HorseDocsUploadPage = lazy(() => import('@/pages/HorseDocsUploadPage'));
 const PublicShowsListPage = lazy(() => import('@/pages/PublicShowsListPage'));
@@ -202,6 +203,7 @@ function App() {
                   <Route path="/show/:showId/order-supplies" element={<QuickSupplyOrderPage />} />
                   <Route path="/show/:showId/grounds-request" element={<GroundsRequestPage />} />
                   <Route path="/delivery/:token" element={<DeliveryLinePage />} />
+                  <Route path="/notify/:token" element={<NotifyLinkPage />} />
                   <Route path="/delivery-sheet/:token" element={<DeliverySheetPage />} />
                   <Route path="/horse-docs/:token" element={<HorseDocsUploadPage />} />
                   <Route path="/booking/:bookingId" element={<BookingStatusPage />} />

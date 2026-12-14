@@ -35,6 +35,52 @@ const fmt = (iso) => {
 
 const EMPTY_FORM = { title: '', location: '', details: '', reported_by: '', contact: '', priority: 'normal' };
 
+// Notes and photos added from the private grounds link or by the customer. Photos sit in a
+// private bucket, so each one is opened with a short-lived signed link.
+const NotesAndPhotos = ({ r }) => {
+    const notes = Array.isArray(r.notes) ? r.notes : [];
+    const photos = Array.isArray(r.photos) ? r.photos : [];
+    const [urls, setUrls] = useState([]);
+    const key = photos.map((p) => p.file).join('|');
+    useEffect(() => {
+        let cancelled = false;
+        if (photos.length === 0) { setUrls([]); return undefined; }
+        const paths = photos.map((p) => `${r.show_id}/${r.id}/${p.folder}/${p.file}`);
+        supabase.storage.from('grounds-photos').createSignedUrls(paths, 3600).then(({ data }) => {
+            if (!cancelled) setUrls((data || []).map((d) => d.signedUrl || ''));
+        });
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key, r.id]);
+    if (notes.length === 0 && photos.length === 0) return null;
+    return (
+        <div className="space-y-2">
+            {notes.length > 0 && (
+                <div className="space-y-1 rounded-md bg-muted/50 p-2">
+                    {notes.map((n, i) => (
+                        <p key={i} className="text-xs">
+                            <span className="text-muted-foreground">{fmt(n.at)} · {n.by || 'Staff'}: </span>{n.text}
+                        </p>
+                    ))}
+                </div>
+            )}
+            {photos.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                    {photos.map((p, i) => (
+                        <a key={p.file} href={urls[i] || undefined} target="_blank" rel="noreferrer"
+                            className="block text-center text-[10px] text-muted-foreground" title={`${p.by || ''} ${fmt(p.at)}`}>
+                            {urls[i]
+                                ? <img src={urls[i]} alt="Request photo" className="h-16 w-16 rounded border object-cover" />
+                                : <div className="h-16 w-16 rounded border bg-muted" />}
+                            {p.source === 'customer' ? 'Customer' : p.by || 'Staff'}
+                        </a>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+};
+
 const RequestCard = ({ r, busy, onStatus, onPublic, onDelete }) => {
     const action = nextAction(r.status);
     const finished = r.status === 'done' || r.status === 'cancelled';
@@ -64,6 +110,8 @@ const RequestCard = ({ r, busy, onStatus, onPublic, onDelete }) => {
                         <span className="ml-1 italic">(private, never shown on the Event page)</span>
                     </p>
                 )}
+
+                <NotesAndPhotos r={r} />
 
                 <p className="text-[11px] text-muted-foreground">
                     Added {fmt(r.created_at)}
@@ -146,7 +194,7 @@ const MaintenancePanel = ({ showId }) => {
         // Customer requests: tell them when it is repaired or more work is needed (never blocks the save).
         if (r.source === 'customer' && (fields.status === 'done' || fields.status === 'further_repairs')) {
             const kind = fields.status === 'done' ? 'repaired' : 'further_repairs';
-            supabase.functions.invoke('send-grounds-request-email', { body: { requestId: r.id, kind } })
+            supabase.functions.invoke('send-grounds-request-email', { body: { requestId: r.id, kind, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } })
                 .catch((e) => console.error('Grounds request email failed:', e));
         }
     };
