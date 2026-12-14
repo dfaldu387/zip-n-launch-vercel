@@ -10,6 +10,7 @@ import logoImage from '@/assets/logo.png';
 import { useSiteBranding } from '@/contexts/SiteBrandingContext';
 
 import JudgeNotificationPanel from '@/components/JudgeNotificationPanel';
+import ShowsNavMenu, { ShowsDrawerMenu } from '@/components/ShowsNavMenu';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -223,6 +224,17 @@ const Navigation = () => {
                         <div className="flex items-center space-x-1">
                             {getVisibleNavItems().map((item) => {
                                 const needsMembership = user && !hasMembership && MEMBERSHIP_REQUIRED_PATHS.some(p => item.path.startsWith(p));
+                                // Members get the shows -> tools dropdown on Horse Show Manager.
+                                if (item.path === '/horse-show-manager' && user && hasMembership) {
+                                    return (
+                                        <ShowsNavMenu
+                                            key={item.name}
+                                            label={item.name}
+                                            to={item.path}
+                                            isActive={location.pathname === item.path}
+                                        />
+                                    );
+                                }
                                 return (
                                     <Link
                                         key={item.name}
@@ -338,6 +350,17 @@ const Navigation = () => {
                         <div className="px-2 pt-2 pb-3 space-y-1 sm:px-3">
                             {getVisibleNavItems().map((item) => {
                                 const needsMembership = user && !hasMembership && MEMBERSHIP_REQUIRED_PATHS.some(p => item.path.startsWith(p));
+                                if (item.path === '/horse-show-manager' && user && hasMembership) {
+                                    return (
+                                        <ShowsDrawerMenu
+                                            key={item.name}
+                                            label={item.name}
+                                            to={item.path}
+                                            isActive={location.pathname === item.path}
+                                            onNavigate={() => setIsMenuOpen(false)}
+                                        />
+                                    );
+                                }
                                 return (
                                     <Link
                                         key={item.name}
