@@ -128,8 +128,9 @@ serve(async (req: Request): Promise<Response> => {
         if (notify.showId !== row.show_id) return json({ error: "This link is not valid." }, 403);
         const { data: proj } = await admin.from("projects").select("project_data").eq("id", row.show_id).maybeSingle();
         const pd = proj?.project_data || {};
+        // The link belongs to a person (personKey = personId, or the record id for older records).
         const contact = (Array.isArray(pd.notificationContacts) ? pd.notificationContacts : [])
-          .find((c: any) => c && c.id === notify.contactId && c.kind === "grounds");
+          .find((c: any) => c && (c.personId || c.id) === notify.contactId && c.kind === "grounds");
         const secret = pd.notificationSecrets?.[notify.contactId];
         if (!contact || !secret || secret !== notify.secret) return json({ error: "This link is not valid." }, 403);
         currentStatus = row.status;

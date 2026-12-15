@@ -263,31 +263,55 @@ const GroundsView = ({ link }) => {
     );
 };
 
-// One private link, two kinds of contact. A supply contact (Hay, Shavings...) sees their orders;
-// anyone else (grounds) sees the grounds requests exactly as before. The link itself is checked
-// again, on the server, by every function the page calls.
+// One private link per person. A person may look after supplies (Hay, Shavings...), grounds
+// requests, or both (then two tabs). The link itself is checked again, on the server, by every
+// function the page calls.
 const NotifyLinkPage = () => {
     const { token } = useParams();
     const link = useMemo(() => parseNotifyToken(token), [token]);
-    const [kind, setKind] = useState(link ? 'checking' : 'grounds');
+    const [info, setInfo] = useState(link ? null : { hasSupply: false, hasGrounds: true });
+    const [tab, setTab] = useState(null);
 
     useEffect(() => {
         if (!link) return undefined;
         let cancelled = false;
         (async () => {
-            const { data } = await supabase.rpc('notify_supply_contact', {
+            const { data, error } = await supabase.rpc('notify_link_info', {
                 p_show_id: link.showId, p_contact_id: link.contactId, p_secret: link.secret,
             });
-            if (!cancelled) setKind(data ? 'supply' : 'grounds');
+            if (cancelled) return;
+            if (error || !data) {
+                // Not deployed yet, or a wrong link: fall back to the old single-purpose check.
+                const { data: supplyName } = await supabase.rpc('notify_supply_contact', {
+                    p_show_id: link.showId, p_contact_id: link.contactId, p_secret: link.secret,
+                });
+                if (!cancelled) setInfo(supplyName ? { hasSupply: true, hasGrounds: false } : { hasSupply: false, hasGrounds: true });
+                return;
+            }
+            setInfo({ hasSupply: !!data.hasSupply, hasGrounds: !!data.hasGrounds });
         })();
         return () => { cancelled = true; };
     }, [link]);
 
-    if (kind === 'checking') {
+    if (!info) {
         return <div className="flex min-h-screen justify-center pt-24"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
     }
-    if (kind === 'supply') return <NotifySupplyView link={link} />;
-    return <GroundsView link={link} />;
+    const both = info.hasSupply && info.hasGrounds;
+    const active = tab || (info.hasSupply ? 'supply' : 'grounds');
+    return (
+        <>
+            {both && (
+                <div className="bg-background border-b">
+                    <div className="mx-auto max-w-2xl px-4 py-2 flex gap-2">
+                        {[['supply', 'Supply orders'], ['grounds', 'Grounds requests']].map(([k, label]) => (
+                            <Button key={k} size="sm" variant={active === k ? 'default' : 'outline'} onClick={() => setTab(k)}>{label}</Button>
+                        ))}
+                    </div>
+                </div>
+            )}
+            {active === 'supply' ? <NotifySupplyView link={link} /> : <GroundsView link={link} />}
+        </>
+    );
 };
 
 export default NotifyLinkPage;

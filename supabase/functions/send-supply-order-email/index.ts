@@ -188,14 +188,20 @@ const handler = async (req: Request): Promise<Response> => {
     const nt = payload.notify;
     if (!viaQr && isDelivered && nt && nt.showId && nt.contactId && nt.secret && nt.showId === project.id) {
       const pd = project.project_data || {};
-      const contact = (Array.isArray(pd.notificationContacts) ? pd.notificationContacts : [])
-        .find((c: any) => c && c.id === nt.contactId && c.kind === "supply");
+      // The link belongs to a person (personKey = personId, or the record id for older records)
+      // who may look after several supplies.
       const secret = String(pd.notificationSecrets?.[nt.contactId] ?? "");
-      if (contact && secret !== "" && secret === nt.secret) {
-        const supply = (pd.stallingService?.supplies || []).find(
-          (su: any) => (su?.id || su?.name) === contact.supplyId,
-        );
-        allowedRefs = [String(contact.supplyId), ...(supply?.name ? [String(supply.name)] : [])];
+      const contacts = (Array.isArray(pd.notificationContacts) ? pd.notificationContacts : [])
+        .filter((c: any) => c && (c.personId || c.id) === nt.contactId && c.kind === "supply" && c.supplyId);
+      if (contacts.length > 0 && secret !== "" && secret === nt.secret) {
+        const refs: string[] = [];
+        for (const contact of contacts) {
+          const supply = (pd.stallingService?.supplies || []).find(
+            (su: any) => (su?.id || su?.name) === contact.supplyId,
+          );
+          refs.push(String(contact.supplyId), ...(supply?.name ? [String(supply.name)] : []));
+        }
+        allowedRefs = refs;
         viaQr = true;
       }
     }
