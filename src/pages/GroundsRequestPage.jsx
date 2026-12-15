@@ -76,6 +76,9 @@ const GroundsRequestPage = () => {
             // The request is saved; a mail problem must not look like a failed request.
             try { await supabase.functions.invoke('send-grounds-request-email', { body: { requestId: data, kind: 'received', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } }); }
             catch (mailErr) { console.error('Grounds request email failed:', mailErr); }
+            // Tell the show's At-show grounds contacts (Notification Settings). Never blocks the request.
+            try { await supabase.functions.invoke('send-contact-notice', { body: { kind: 'grounds_request', requestId: data, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } }); }
+            catch (noticeErr) { console.error('Contact notice failed:', noticeErr); }
             // Optional photo. The request is already saved, so a photo problem is only a note.
             let photoSaved = null;
             if (photo) {

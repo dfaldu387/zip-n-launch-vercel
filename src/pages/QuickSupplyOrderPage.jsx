@@ -250,6 +250,14 @@ const QuickSupplyOrderPage = () => {
             } catch (mailErr) {
                 console.error('Receipt email failed:', mailErr);
             }
+            // Tell the show's At-show supply contacts (Notification Settings). Never blocks the order.
+            try {
+                await supabase.functions.invoke('send-contact-notice', {
+                    body: { kind: 'supply_order', bookingId: data, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+                });
+            } catch (noticeErr) {
+                console.error('Contact notice failed:', noticeErr);
+            }
 
             const conf = { bookingId: data, bookingShortId, payload: bookingPayload };
 
