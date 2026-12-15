@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { parseNotifyToken } from '@/lib/notificationContacts';
 import { statusLabel, nextAction, canNeedFurtherRepairs, isOpenStatus } from '@/lib/maintenanceRequests';
 import { shrinkPhoto, newPhotoName } from '@/lib/shrinkPhoto';
+import NotifySupplyView from '@/components/notify/NotifySupplyView';
 
 // The private page a grounds contact opens from Notification Settings (Robert 2026-12-11, P3).
 // No password: the link itself is the credential (see 20261214120000_grounds_staff_link.sql).
@@ -186,9 +187,7 @@ const RequestCard = ({ req, link, onChanged }) => {
     );
 };
 
-const NotifyLinkPage = () => {
-    const { token } = useParams();
-    const link = useMemo(() => parseNotifyToken(token), [token]);
+const GroundsView = ({ link }) => {
     const [state, setState] = useState({ loading: true, error: '', data: null });
     const [filter, setFilter] = useState('open');
 
@@ -262,6 +261,33 @@ const NotifyLinkPage = () => {
             </div>
         </>
     );
+};
+
+// One private link, two kinds of contact. A supply contact (Hay, Shavings...) sees their orders;
+// anyone else (grounds) sees the grounds requests exactly as before. The link itself is checked
+// again, on the server, by every function the page calls.
+const NotifyLinkPage = () => {
+    const { token } = useParams();
+    const link = useMemo(() => parseNotifyToken(token), [token]);
+    const [kind, setKind] = useState(link ? 'checking' : 'grounds');
+
+    useEffect(() => {
+        if (!link) return undefined;
+        let cancelled = false;
+        (async () => {
+            const { data } = await supabase.rpc('notify_supply_contact', {
+                p_show_id: link.showId, p_contact_id: link.contactId, p_secret: link.secret,
+            });
+            if (!cancelled) setKind(data ? 'supply' : 'grounds');
+        })();
+        return () => { cancelled = true; };
+    }, [link]);
+
+    if (kind === 'checking') {
+        return <div className="flex min-h-screen justify-center pt-24"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+    }
+    if (kind === 'supply') return <NotifySupplyView link={link} />;
+    return <GroundsView link={link} />;
 };
 
 export default NotifyLinkPage;

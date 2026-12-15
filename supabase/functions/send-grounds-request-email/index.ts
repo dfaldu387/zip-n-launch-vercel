@@ -73,6 +73,32 @@ const html = (c: typeof COPY[string], name: string, showName: string, title: str
   </div>
 </body></html>`;
 
+// Email to the show office when a request needs further repairs (it stays open, in red).
+const officeHtml = (showName: string, title: string, place: string, details: string, reportedBy: string, lastNote: string, when: string) => `
+<!DOCTYPE html>
+<html><body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,sans-serif;color:#333;">
+  <div style="max-width:600px;margin:0 auto;padding:20px;">
+    <div style="background:#dc2626;color:white;padding:26px;text-align:center;border-radius:8px 8px 0 0;">
+      <h1 style="margin:0;font-size:22px;">Further repairs necessary</h1>
+    </div>
+    <div style="background:#ffffff;padding:26px;border:1px solid #e5e7eb;">
+      <p>The crew looked at this grounds request and <strong>more repair work is needed</strong>. It stays open in Grounds Maintenance, marked in red.</p>
+      <div style="background:#f9fafb;border-radius:6px;padding:14px;margin:18px 0;font-size:14px;">
+        <div style="font-size:11px;color:#6b7280;text-transform:uppercase;font-weight:bold;margin-bottom:6px;">Request</div>
+        <div><strong>${esc(title)}</strong></div>
+        ${place ? `<div style="color:#6b7280;">${esc(place)}</div>` : ""}
+        ${details ? `<div style="margin-top:6px;">${esc(details)}</div>` : ""}
+        ${reportedBy ? `<div style="color:#6b7280;margin-top:6px;">Reported by ${esc(reportedBy)}</div>` : ""}
+        ${lastNote ? `<div style="margin-top:8px;"><span style="color:#6b7280;">Latest note:</span> ${esc(lastNote)}</div>` : ""}
+        <div style="color:#6b7280;margin-top:6px;">${esc(showName)} &middot; reported ${esc(when)}</div>
+      </div>
+    </div>
+    <div style="background:#374151;color:#9ca3af;padding:16px;text-align:center;border-radius:0 0 8px 8px;font-size:12px;">
+      <p style="margin:0;">This is an automated message from EquiPatterns.</p>
+    </div>
+  </div>
+</body></html>`;
+
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
@@ -86,7 +112,11 @@ serve(async (req: Request): Promise<Response> => {
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
     const { data: row } = await admin.from("maintenance_requests").select("*").eq("id", requestId).maybeSingle();
-    if (!row || row.source !== "customer" || !row.requester_email) return json({ success: true, skipped: "not_a_customer_request" });
+    if (!row) return json({ success: true, skipped: "not_found" });
+    // The customer is only emailed about their own requests. "Further repairs" also goes to the
+    // show office, so it is allowed for office-entered requests too (nobody to tell, just the office).
+    const isCustomerReq = row.source === "customer" && !!row.requester_email;
+    if (!isCustomerReq && kind !== "further_repairs") return json({ success: true, skipped: "not_a_customer_request" });
 
     if (kind === "received") {
       const fresh = Date.now() - new Date(row.created_at).getTime() < 15 * 60 * 1000;
@@ -118,7 +148,7 @@ serve(async (req: Request): Promise<Response> => {
       if (currentStatus !== expected) return json({ success: true, skipped: "status_changed" });
     }
 
-    const { data: project } = await admin.from("projects").select("project_name").eq("id", row.show_id).maybeSingle();
+    const { data: project } = await admin.from("projects").select("project_name, user_id").eq("id", row.show_id).maybeSingle();
     const showName = project?.project_name || "the show";
     // The browser tells us its time zone so the time matches what the person sees on screen.
     // The zone name is shown (e.g. "3:42 PM EST") so it is never ambiguous. Falls back to UTC.
@@ -128,17 +158,46 @@ serve(async (req: Request): Promise<Response> => {
     try { when = created.toLocaleString("en-US", { ...fmt, timeZone: String(timeZone || "UTC") }); }
     catch { when = created.toLocaleString("en-US", { ...fmt, timeZone: "UTC" }); }
 
-    const response = await fetch("https://api.postmarkapp.com/email", {
-      method: "POST",
-      headers: { "Accept": "application/json", "Content-Type": "application/json", "X-Postmark-Server-Token": POSTMARK_API_TOKEN },
-      body: JSON.stringify({
-        From: "EquiPatterns <Info@equipatterns.com>",
-        To: row.requester_email,
-        Subject: `${copy.subject} - ${showName}`,
-        HtmlBody: html(copy, row.reported_by, showName, row.title, row.location, when),
-        MessageStream: "outbound",
-      }),
-    });
+    const sendMail = (to: string, subject: string, htmlBody: string) =>
+      fetch("https://api.postmarkapp.com/email", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json", "X-Postmark-Server-Token": POSTMARK_API_TOKEN },
+        body: JSON.stringify({ From: "EquiPatterns <Info@equipatterns.com>", To: to, Subject: subject, HtmlBody: htmlBody, MessageStream: "outbound" }),
+      });
+
+    // The office is told when more repair work is needed. It goes to the account that owns the
+    // show. A problem here must never undo or block the customer's email.
+    if (kind === "further_repairs") {
+      try {
+        let officeTo = "";
+        if (project?.user_id) {
+          // The login email lives in the sign-in system, not in the profiles table.
+          const { data: owner, error: ownerErr } = await admin.auth.admin.getUserById(project.user_id);
+          if (ownerErr) console.error("Owner lookup failed:", ownerErr.message);
+          officeTo = String(owner?.user?.email || "").trim();
+        }
+        if (officeTo) {
+          const notes = Array.isArray(row.notes) ? row.notes : [];
+          const lastNote = notes.length ? String(notes[notes.length - 1]?.text || "") : "";
+          const officeRes = await sendMail(
+            officeTo,
+            `More repair work needed - ${showName}`,
+            officeHtml(showName, row.title, row.location, row.details, row.reported_by, lastNote, when),
+          );
+          if (!officeRes.ok) console.error("Postmark office error:", await officeRes.text());
+        }
+      } catch (officeErr) {
+        console.error("Office email failed:", officeErr);
+      }
+    }
+
+    if (!isCustomerReq) return json({ success: true, office: true });
+
+    const response = await sendMail(
+      row.requester_email,
+      `${copy.subject} - ${showName}`,
+      html(copy, row.reported_by, showName, row.title, row.location, when),
+    );
     if (!response.ok) {
       console.error("Postmark error:", await response.text());
       return json({ error: "Could not send the email." }, 502);

@@ -29,6 +29,8 @@ interface SupplyOrderEmailRequest {
   // QR delivery page (no login): the QR's secret plus the supply refIds just delivered.
   deliverySecret?: string;
   itemRefIds?: string[];
+  // Supply staff private link (no login): the contact's link from Notification Settings.
+  notify?: { showId: string; contactId: string; secret: string };
 }
 
 interface EmailContent {
@@ -177,7 +179,26 @@ const handler = async (req: Request): Promise<Response> => {
     // for supply lines already saved as Delivered on that order.
     const providedSecret = String(payload.deliverySecret ?? "");
     const savedSecret = String(project.project_data?.deliverySecrets?.[bookingId] ?? "");
-    const viaQr = isDelivered && providedSecret !== "" && savedSecret !== "" && providedSecret === savedSecret;
+    let viaQr = isDelivered && providedSecret !== "" && savedSecret !== "" && providedSecret === savedSecret;
+
+    // A supply contact's private link works the same way: no login, and the link is checked
+    // here against the show's saved contacts and secrets. It may only report lines of the
+    // contact's own item, and only lines already saved as Delivered (checked below).
+    let allowedRefs: string[] | null = null;
+    const nt = payload.notify;
+    if (!viaQr && isDelivered && nt && nt.showId && nt.contactId && nt.secret && nt.showId === project.id) {
+      const pd = project.project_data || {};
+      const contact = (Array.isArray(pd.notificationContacts) ? pd.notificationContacts : [])
+        .find((c: any) => c && c.id === nt.contactId && c.kind === "supply");
+      const secret = String(pd.notificationSecrets?.[nt.contactId] ?? "");
+      if (contact && secret !== "" && secret === nt.secret) {
+        const supply = (pd.stallingService?.supplies || []).find(
+          (su: any) => (su?.id || su?.name) === contact.supplyId,
+        );
+        allowedRefs = [String(contact.supplyId), ...(supply?.name ? [String(supply.name)] : [])];
+        viaQr = true;
+      }
+    }
 
     if (isDelivered && viaQr) {
       if (booking.status === "cancelled") return refuse("Order not found", 404);
@@ -220,7 +241,8 @@ const handler = async (req: Request): Promise<Response> => {
     // saved order, and a line is included only if it is saved as Delivered.
     let qrItems: OrderItem[] = [];
     if (viaQr) {
-      const wanted: string[] = Array.isArray(payload.itemRefIds) ? payload.itemRefIds.map(String) : [];
+      let wanted: string[] = Array.isArray(payload.itemRefIds) ? payload.itemRefIds.map(String) : [];
+      if (allowedRefs) wanted = wanted.filter((r) => allowedRefs!.includes(r));
       qrItems = (Array.isArray(booking.items) ? booking.items : [])
         .filter((it: any) =>
           it.type === "supply" &&

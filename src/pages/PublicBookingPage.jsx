@@ -1417,6 +1417,11 @@ const PublicBookingPage = () => {
                 body: { bookingId: data },
             }).catch(err => console.error('send-booking-confirmation failed:', err));
 
+            // Reference email to the show's Pre-show Stalls / RV contacts. Never blocks the booking.
+            supabase.functions.invoke('send-booking-reference', {
+                body: { bookingId: data },
+            }).catch(err => console.error('send-booking-reference failed:', err));
+
             // Bill-at-booking → send them straight to Stripe to pre-pay. Stash the
             // booking so we can show a paid confirmation when they return. If checkout
             // can't start, fall back to the normal (unpaid) confirmation below.
