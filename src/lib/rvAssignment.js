@@ -128,6 +128,65 @@ export function setRvSpotAmps(area, spotId, amps) {
     });
 }
 
+// ── Spot rotation (Robert 12-16: horizontal and 45° spots, like Paso Robles' RV lots) ──
+// A spot is drawn upright (0, the default and what every older save has) or turned to 90°
+// (sideways), 45° or -45° (diagonal parking). 0 is stored as NO field, so old layouts are
+// byte-for-byte unchanged. Rotation is layout only: it never touches the number, type,
+// camping type or booking, and it is allowed on a booked spot (the exhibitor keeps the spot).
+export const RV_ROTATIONS = [0, 90, 45, -45];
+
+export const normalizeRvRotation = (value) => {
+    const n = Number(value);
+    return RV_ROTATIONS.includes(n) ? n : 0;
+};
+
+// Size of a spot in half-spot grid squares: upright = 1 wide x 2 tall, sideways = 2 x 1.
+// Two sideways spots stacked fill the same 2x2 block as two upright spots side by side.
+// A diagonal spot keeps the upright footprint and is drawn tilted inside it.
+export function rvSpotFootprint(spot) {
+    return normalizeRvRotation(spot?.rotation) === 90 ? { w: 2, h: 1 } : { w: 1, h: 2 };
+}
+
+// What the Rotate tool does on each click: upright -> sideways -> 45 -> -45 -> upright.
+export const nextRvRotation = (value) => {
+    const i = RV_ROTATIONS.indexOf(normalizeRvRotation(value));
+    return RV_ROTATIONS[(i + 1) % RV_ROTATIONS.length];
+};
+
+// A diagonal (45 / -45) spot keeps the upright footprint and is drawn tilted and a little
+// smaller, with side room so its corners do not run into the next spot. Every view uses
+// these same numbers, so the editor, public chart, print and Assign board agree.
+export const RV_TILT_SCALE = 0.75;
+export const RV_TILT_MARGIN_PX = 14;
+// 45, -45 or 0 (not tilted).
+export const rvTiltDeg = (spot) => {
+    const r = normalizeRvRotation(spot?.rotation);
+    return r === 45 || r === -45 ? r : 0;
+};
+// React style for the wrapper around a tilted spot; null when the spot is not tilted.
+export const rvTiltStyle = (spot) => {
+    const deg = rvTiltDeg(spot);
+    return deg ? { margin: `0 ${RV_TILT_MARGIN_PX}px`, transform: `rotate(${deg}deg) scale(${RV_TILT_SCALE})` } : null;
+};
+
+// True when any spot in the list is turned. Charts draw such an area as free rows (each spot
+// its own size); an area with no turned spot keeps the fixed grid it always had.
+export const rvSpotsHaveRotation = (spots = []) => (spots || []).some(s => normalizeRvRotation(s?.rotation) !== 0);
+
+// Turn one spot, or several at once (spotIds can be an id or a list), to `rotation`.
+// Returns the new spots[], or null when none of the ids exist.
+export function setRvSpotRotation(area, spotIds, rotation) {
+    const ids = new Set([].concat(spotIds));
+    const { spots } = ensureRvSpots(area);
+    if (!spots.some(s => ids.has(s.id))) return null;
+    const r = normalizeRvRotation(rotation);
+    return spots.map(s => {
+        if (!ids.has(s.id)) return s;
+        const { rotation: _drop, ...rest } = s;
+        return r ? { ...rest, rotation: r } : rest;
+    });
+}
+
 // Copy the LAYOUT of one RV area onto another: spots per row, roadways, which spots are
 // Empty / Blocked, and each spot's amps - matched by position (1st spot to 1st spot).
 // Spot numbers and bookings on the target are left alone; a booked spot is never
@@ -136,11 +195,12 @@ export function copyRvLayout(source, target) {
     const from = ensureRvSpots(source).spots;
     const spots = ensureRvSpots(target).spots.map((spot, i) => {
         const src = from[i];
-        const { type: _t, amps: _a, ...rest } = spot;
+        const { type: _t, amps: _a, rotation: _r, ...rest } = spot;
         const out = { ...rest };
         if (spot.bookingId) { if (spot.type) out.type = spot.type; }
         else if (src?.type) out.type = src.type;
         if (src?.amps) out.amps = src.amps;
+        if (normalizeRvRotation(src?.rotation)) out.rotation = normalizeRvRotation(src.rotation);
         return out;
     });
     return {

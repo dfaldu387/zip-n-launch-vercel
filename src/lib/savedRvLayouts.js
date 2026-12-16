@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabaseClient';
-import { ensureRvSpots } from '@/lib/rvAssignment';
+import { ensureRvSpots, normalizeRvRotation } from '@/lib/rvAssignment';
 import { getCampingTypes, CAMPING_TYPE_COLORS } from '@/lib/rvCampingTypes';
 import { layoutKey, searchWords } from '@/lib/savedBarnLayouts';
 
@@ -29,6 +29,7 @@ export function extractRvLayout(area) {
             ...(s.customNumber ? { customNumber: String(s.customNumber) } : {}),
             ...(idx.has(s.campingTypeId) && !s.type ? { typeIndex: idx.get(s.campingTypeId) } : {}),
             ...(s.amps ? { amps: String(s.amps) } : {}),
+            ...(normalizeRvRotation(s.rotation) ? { rotation: normalizeRvRotation(s.rotation) } : {}),
         })),
     };
 }
@@ -65,6 +66,7 @@ export function applyRvLayout(area, layout, makeId) {
         ...(c.customNumber ? { customNumber: String(c.customNumber) } : {}),
         ...(!c.type && types[c.typeIndex] ? { campingTypeId: types[c.typeIndex].id } : {}),
         ...(c.amps ? { amps: String(c.amps) } : {}),
+        ...(normalizeRvRotation(c.rotation) ? { rotation: normalizeRvRotation(c.rotation) } : {}),
     }));
     const patch = {
         campingTypes: types,

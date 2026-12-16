@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { gridCols, computeGridLabels, labelValue, cellAppearance } from '@/lib/barnGrid';
+import { rvSpotsHaveRotation, normalizeRvRotation, rvTiltStyle, rvTiltDeg } from '@/lib/rvAssignment';
 
 // Read-only public stalling / RV chart — a simplified, wayfinding-focused view of
 // the same grid the organizer builds in Assign Stalls. What each box shows (and
@@ -37,6 +38,70 @@ const UnitGrid = ({ name, units, layoutCols, stallCount, rowLabels, colLabels, c
     const cols = gridCols({ layoutCols, stallCount });
     const rowCount = Math.ceil(units.length / cols);
     const { rowLabels: defRows, colLabels: defCols } = computeGridLabels(units, cols);
+    // An RV area with a turned spot is drawn as free rows, like the organizer's editor: upright
+    // 56x96, sideways 96x56. Column labels are left out there (the columns no longer line up).
+    // Areas with no turned spot keep the fixed grid below, unchanged.
+    const free = rvSpotsHaveRotation(units);
+    const freeBox = (u) => (normalizeRvRotation(u.rotation) === 90 ? 'h-14 w-24 shrink-0' : 'h-24 w-14 shrink-0');
+
+    // One box of the chart. `box` is its size classes: the fixed grid uses 'h-14 w-full'; a
+    // free-row chart (an area with rotated spots) gives each spot its own width and height.
+    const renderCell = (unit, ci, box, unwind = 0) => {
+                                    const type = unit.type || 'stall';
+                                    if (type === 'roadway') {
+                                        return (
+                                            <div key={ci} className={cn(box, "rounded-sm border border-amber-400/60 bg-amber-200/70 flex items-center justify-center text-[9px] uppercase font-semibold text-amber-800 font-mono")}>
+                                                Road
+                                            </div>
+                                        );
+                                    }
+                                    if (type !== 'stall') {
+                                        // Colour-coded Empty box: a block of colour with its word in the middle.
+                                        const look = cellAppearance(unit);
+                                        if (look) {
+                                            return (
+                                                <div
+                                                    key={ci}
+                                                    className={cn('relative', box, 'border', look.label && 'z-[1]')}
+                                                    style={{ background: look.fill || undefined, borderColor: look.fill || undefined }}
+                                                >
+                                                    {look.label && (
+                                                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center whitespace-nowrap text-[11px] font-semibold" style={{ color: look.ink || undefined }}>{look.label}</span>
+                                                    )}
+                                                </div>
+                                            );
+                                        }
+                                        return (
+                                            <div key={ci} className={cn(box, "rounded-sm border border-dashed border-muted-foreground/20 bg-muted/30 flex items-center justify-center text-[9px] uppercase text-muted-foreground/60 font-mono")}>
+                                                {type === 'blocked' ? unit.number : (ROOM_LABELS[type] || '')}
+                                            </div>
+                                        );
+                                    }
+                                    const color = unit.taken ? (colorByGroup[unit.groupKey || unit.id] || '#2563eb') : null;
+                                    const isHit = searching && unitMatches(unit, query);
+                                    return (
+                                        <div
+                                            key={ci}
+                                            title={`${unit.number}${unit.exhibitor ? ' · ' + unit.exhibitor : ''}${unit.trainer ? ' · ' + unit.trainer : ''}`}
+                                            className={cn(
+                                                box, 'rounded-sm border flex flex-col items-center justify-center overflow-hidden px-0.5 font-mono transition-opacity',
+                                                searching && !isHit && 'opacity-25',
+                                                isHit && 'ring-2 ring-offset-1 ring-yellow-400 z-10',
+                                            )}
+                                            style={color ? { background: color, borderColor: color, color: '#fff' } : { background: 'var(--background)' }}
+                                        >
+                                            {/* A tilted spot turns its text back the other way so it reads upright. */}
+                                            <div className="flex flex-col items-center max-w-full" style={unwind ? { transform: `rotate(${-unwind}deg)` } : undefined}>
+                                                {unit.trainer && <span className="text-[9px] font-semibold leading-tight truncate max-w-full">{unit.trainer}</span>}
+                                                {unit.exhibitor && unit.exhibitor !== unit.trainer && (
+                                                    <span className="text-[8px] opacity-90 leading-tight truncate max-w-full">{unit.exhibitor}</span>
+                                                )}
+                                                <span className="text-[8px] opacity-80 leading-tight">{unit.number}</span>
+                                                {unit.amps && <span className="text-[8px] opacity-80 leading-tight">{unit.amps}A</span>}
+                                            </div>
+                                        </div>
+                                    );
+    };
 
     return (
         <Card className="bg-secondary border-border">
@@ -50,6 +115,31 @@ const UnitGrid = ({ name, units, layoutCols, stallCount, rowLabels, colLabels, c
                 </button>
             </CardHeader>
             {open && <CardContent>
+                {free ? (
+                <div className="overflow-x-auto">
+                    <div className="inline-flex flex-col gap-1" style={zoom !== 100 ? { zoom: zoom / 100 } : undefined}>
+                        {Array.from({ length: rowCount }, (_, ri) => (
+                            <React.Fragment key={ri}>
+                                <div className="flex items-start gap-1">
+                                    <div className="w-7 shrink-0 flex items-center justify-center self-center text-[11px] font-semibold text-muted-foreground font-mono">
+                                        {labelValue(rowLabels, defRows, ri)}
+                                    </div>
+                                    {units.slice(ri * cols, ri * cols + cols).map((unit, ci) => {
+                                        const cell = renderCell(unit, ci, freeBox(unit), rvTiltDeg(unit));
+                                        const tilt = rvTiltStyle(unit);
+                                        return tilt ? <div key={ci} className="shrink-0" style={tilt}>{cell}</div> : cell;
+                                    })}
+                                </div>
+                                {ri < rowCount - 1 && roadsAfter.includes(ri) && (
+                                    <div className="h-4 rounded-sm bg-amber-200/70 border border-amber-400/60 text-[9px] font-semibold uppercase tracking-wider text-amber-800 text-center leading-[14px]">
+                                        Roadway
+                                    </div>
+                                )}
+                            </React.Fragment>
+                        ))}
+                    </div>
+                </div>
+                ) : (
                 <div className="overflow-x-auto">
                     <div className="inline-grid gap-1" style={{ ...(zoom !== 100 ? { zoom: zoom / 100 } : {}), gridTemplateColumns: `28px repeat(${cols}, minmax(52px, 1fr))` }}>
                         <div />
@@ -66,57 +156,7 @@ const UnitGrid = ({ name, units, layoutCols, stallCount, rowLabels, colLabels, c
                                 {Array.from({ length: cols }, (_, ci) => {
                                     const unit = units[ri * cols + ci];
                                     if (!unit) return <div key={ci} />;
-                                    const type = unit.type || 'stall';
-                                    if (type === 'roadway') {
-                                        return (
-                                            <div key={ci} className="h-14 w-full rounded-sm border border-amber-400/60 bg-amber-200/70 flex items-center justify-center text-[9px] uppercase font-semibold text-amber-800 font-mono">
-                                                Road
-                                            </div>
-                                        );
-                                    }
-                                    if (type !== 'stall') {
-                                        // Colour-coded Empty box: a block of colour with its word in the middle.
-                                        const look = cellAppearance(unit);
-                                        if (look) {
-                                            return (
-                                                <div
-                                                    key={ci}
-                                                    className={cn('relative h-14 w-full border', look.label && 'z-[1]')}
-                                                    style={{ background: look.fill || undefined, borderColor: look.fill || undefined }}
-                                                >
-                                                    {look.label && (
-                                                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center whitespace-nowrap text-[11px] font-semibold" style={{ color: look.ink || undefined }}>{look.label}</span>
-                                                    )}
-                                                </div>
-                                            );
-                                        }
-                                        return (
-                                            <div key={ci} className="h-14 w-full rounded-sm border border-dashed border-muted-foreground/20 bg-muted/30 flex items-center justify-center text-[9px] uppercase text-muted-foreground/60 font-mono">
-                                                {type === 'blocked' ? unit.number : (ROOM_LABELS[type] || '')}
-                                            </div>
-                                        );
-                                    }
-                                    const color = unit.taken ? (colorByGroup[unit.groupKey || unit.id] || '#2563eb') : null;
-                                    const isHit = searching && unitMatches(unit, query);
-                                    return (
-                                        <div
-                                            key={ci}
-                                            title={`${unit.number}${unit.exhibitor ? ' · ' + unit.exhibitor : ''}${unit.trainer ? ' · ' + unit.trainer : ''}`}
-                                            className={cn(
-                                                'h-14 w-full rounded-sm border flex flex-col items-center justify-center overflow-hidden px-0.5 font-mono transition-opacity',
-                                                searching && !isHit && 'opacity-25',
-                                                isHit && 'ring-2 ring-offset-1 ring-yellow-400 z-10',
-                                            )}
-                                            style={color ? { background: color, borderColor: color, color: '#fff' } : { background: 'var(--background)' }}
-                                        >
-                                            {unit.trainer && <span className="text-[9px] font-semibold leading-tight truncate max-w-full">{unit.trainer}</span>}
-                                            {unit.exhibitor && unit.exhibitor !== unit.trainer && (
-                                                <span className="text-[8px] opacity-90 leading-tight truncate max-w-full">{unit.exhibitor}</span>
-                                            )}
-                                            <span className="text-[8px] opacity-80 leading-tight">{unit.number}</span>
-                                            {unit.amps && <span className="text-[8px] opacity-80 leading-tight">{unit.amps}A</span>}
-                                        </div>
-                                    );
+                                    return renderCell(unit, ci, 'h-14 w-full');
                                 })}
                                 {/* RV areas: a roadway strip between rows. */}
                                 {ri < rowCount - 1 && roadsAfter.includes(ri) && (
@@ -129,6 +169,7 @@ const UnitGrid = ({ name, units, layoutCols, stallCount, rowLabels, colLabels, c
                         ))}
                     </div>
                 </div>
+                )}
             </CardContent>}
         </Card>
     );

@@ -18,7 +18,7 @@ import {
 } from '@/lib/stallAssignment';
 import {
     ensureAllRvSpots, getRequestedRvCount, getAssignedRvSpotsForBooking,
-    assignRvSpotToBooking, unassignRvSpot, applyPlanToRvAreas,
+    assignRvSpotToBooking, unassignRvSpot, applyPlanToRvAreas, rvSpotsHaveRotation, normalizeRvRotation, rvTiltStyle, rvTiltDeg, RV_TILT_MARGIN_PX,
 } from '@/lib/rvAssignment';
 import { printStallingChartPdf, downloadStallingChartPdf } from '@/lib/stallingChartPrint';
 import { ConfirmationDialog } from '@/components/ConfirmationDialog';
@@ -95,6 +95,13 @@ const SIZES = {
     lg: { cell: 'h-16 w-20', px: 80, main: 'text-xs', sub: 'text-[9px]', label: 'w-8 h-16', colLabel: 'w-20' },
 };
 const SIZE_ORDER = ['sm', 'md', 'lg'];
+// An RV area with a turned spot is drawn like the RV editor: upright = tall, sideways = wide
+// (the same box turned). Areas with no turned spot keep SIZES.cell. w / h are the pixel sizes.
+const SHAPES = {
+    sm: { up: { cls: 'h-12 w-9', w: 36, h: 48 }, side: { cls: 'h-9 w-12', w: 48, h: 36 } },
+    md: { up: { cls: 'h-16 w-12', w: 48, h: 64 }, side: { cls: 'h-12 w-16', w: 64, h: 48 } },
+    lg: { up: { cls: 'h-20 w-16', w: 64, h: 80 }, side: { cls: 'h-16 w-20', w: 80, h: 64 } },
+};
 
 // A header cell you can type into. Holds a local buffer and commits on blur/Enter so
 // we don't persist (and re-render the whole board) on every keystroke.
@@ -258,12 +265,14 @@ const outlineBorders = (sides, color) => {
 const UnitCell = ({
     unit, color, ownerName, isSelectedOwner, onClickUnit,
     groupOutline, groupColor, groupName, showGroupTag, size, cellText,
-    spot, flashing, flashKey, partialNights,
+    spot, flashing, flashKey, partialNights, shape, unwind = 0,
 }) => {
     const type = unit.type || 'stall';       // RV spots have no type → assignable
     const assignable = type === 'stall';
     const taken = assignable && !!unit.bookingId;
     const S = SIZES[size];
+    // Box size: the normal one, or tall / wide in an RV area that has a turned spot.
+    const cellCls = shape ? SHAPES[size][shape].cls : S.cell;
 
     const { setNodeRef, isOver } = useDroppable({
         id: `u-${unit.id}`,
@@ -281,7 +290,7 @@ const UnitCell = ({
             // neighbours; boxes of the same colour have no line between them.
             return (
                 <div
-                    className={cn('relative shrink-0 border rounded-none -ml-px -mt-px select-none', S.cell, look.label && 'z-[1]')}
+                    className={cn('relative shrink-0 border rounded-none -ml-px -mt-px select-none', cellCls, look.label && 'z-[1]')}
                     style={{ background: look.fill || undefined, borderColor: look.fill || undefined }}
                     title={look.label || undefined}
                 >
@@ -297,7 +306,7 @@ const UnitCell = ({
         return (
             <div className={cn(
                 'shrink-0 flex items-center justify-center border rounded-none -ml-px -mt-px select-none font-mono text-muted-foreground/60',
-                S.cell, S.sub,
+                cellCls, S.sub,
                 quiet ? 'bg-muted/30 border-dashed border-muted-foreground/20' : 'bg-muted/40'
             )}>
                 {quiet ? '' : (type === 'blocked' ? unit.number : type.slice(0, 4))}
@@ -325,7 +334,7 @@ const UnitCell = ({
                 : `${unit.number} · available — click or drop to assign`}
             className={cn(
                 'relative shrink-0 flex flex-col items-center justify-center border rounded-none -ml-px -mt-px font-mono font-semibold cursor-pointer select-none transition-all overflow-hidden',
-                S.cell, S.main,
+                cellCls, S.main,
                 isOver && 'ring-2 ring-primary z-10 scale-105',
                 isSelectedOwner && 'ring-2 ring-primary z-10',
                 shadow && 'z-10',
@@ -351,6 +360,8 @@ const UnitCell = ({
                     {groupName}
                 </span>
             )}
+            {/* A tilted spot turns its text back the other way so it reads upright. */}
+            <div className="flex flex-col items-center justify-center max-w-full" style={unwind ? { transform: `rotate(${-unwind}deg)` } : undefined}>
             <span className={cn('px-0.5 text-center leading-tight truncate max-w-full', showGroupTag && 'mt-1.5')}>
                 {cellText?.lines?.length ? cellText.lines[0].text : (cellText?.num ?? unit.number)}
             </span>
@@ -376,6 +387,7 @@ const UnitCell = ({
             {!!cellText?.lines?.length && !!cellText?.num && (
                 <span className={cn(S.sub, 'opacity-70 leading-none')}>{cellText.num}</span>
             )}
+            </div>
         </div>
     );
 };
@@ -1698,6 +1710,9 @@ const ContainerChart = ({
 
     // Natural width of the grid = row-label gutter + one box per column.
     const naturalWidth = (isStalls ? 32 : 0) + c * S.px;
+    // RV area with a turned spot: each spot is tall or wide, so rows are measured box by box.
+    const rotated = !isStalls && rvSpotsHaveRotation(units);
+    const shapeOf = (u) => (rotated ? (normalizeRvRotation(u.rotation) === 90 ? 'side' : 'up') : undefined);
 
     // `Fit` shrinks the grid with a CSS transform. A transform doesn't change layout
     // height, so we also pin the wrapper's height to the scaled height — otherwise a
@@ -1728,6 +1743,9 @@ const ContainerChart = ({
         () => Array.from({ length: rowCount }, (_, r) => units.slice(r * c, r * c + c)),
         [units, c, rowCount]
     );
+    const rotatedRoadWidth = rotated
+        ? Math.max(...grid.map(row => row.reduce((n, u) => n + SHAPES[size][shapeOf(u)].w + (rvTiltStyle(u) ? 2 * RV_TILT_MARGIN_PX : 0), 0) - (row.length - 1)))
+        : 0;
     const freeCount = units.filter(u => (u.type || 'stall') === 'stall' && !u.bookingId).length;
 
     // Rows that hold nothing but aisle / empty boxes collapse into one thin walkway
@@ -1826,7 +1844,7 @@ const ContainerChart = ({
                         }
                         return (
                             <React.Fragment key={ri}>
-                            <div className="flex gap-0 items-stretch">
+                            <div className={cn('flex gap-0', rotated ? 'items-start' : 'items-stretch')}>
                                 {/* Row label (A,B,C… default, click to rename) — stalls only */}
                                 {isStalls && (
                                     <LabelInput
@@ -1851,9 +1869,12 @@ const ContainerChart = ({
                                             right: ci === c - 1 || gOf(idx + 1) !== gid,
                                         };
                                     }
-                                    return (
+                                    const tilt = rotated ? rvTiltStyle(unit) : null;
+                                    const cell = (
                                         <UnitCell key={unit.id} unit={unit}
                                             size={size}
+                                            shape={shapeOf(unit)}
+                                            unwind={tilt ? rvTiltDeg(unit) : 0}
                                             cellText={isStalls
                                                 ? layerCell(layer, { unit, index: layerIndex })
                                                 : (unit.bookingId ? { lines: [{ text: owner?.exhibitorName || 'Booked' }], num: unit.number, tone: 'booked' } : null)}
@@ -1870,13 +1891,15 @@ const ContainerChart = ({
                                             showGroupTag={!!(sides && sides.top && sides.left && size !== 'sm')}
                                             onClickUnit={onClickUnit} />
                                     );
+                                    // A 45° / -45° spot is drawn tilted inside its own space.
+                                    return tilt ? <div key={unit.id} className="shrink-0" style={tilt}>{cell}</div> : cell;
                                 })}
                             </div>
                             {/* RV areas: a roadway strip between rows (set in the RV editor). */}
                             {!isStalls && ri < rowCount - 1 && (container.roadsAfter || []).includes(ri) && (
                                 <div className="flex items-center">
                                     <div className="my-1 h-4 rounded-sm bg-amber-200/70 border border-amber-400/60 text-[9px] font-semibold uppercase tracking-wider text-amber-800 text-center leading-[14px]"
-                                        style={{ width: c * S.px - (c - 1) }}>Roadway</div>
+                                        style={{ width: rotated ? rotatedRoadWidth : c * S.px - (c - 1) }}>Roadway</div>
                                 </div>
                             )}
                             </React.Fragment>

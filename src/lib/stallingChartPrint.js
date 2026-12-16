@@ -9,7 +9,7 @@
 // Each trainer / group block is outlined in that group's own colour and tagged with
 // its name, matching the on-screen board.
 
-import { ensureAllRvSpots } from '@/lib/rvAssignment';
+import { ensureAllRvSpots, rvSpotsHaveRotation, normalizeRvRotation, rvTiltDeg, RV_TILT_SCALE, RV_TILT_MARGIN_PX } from '@/lib/rvAssignment';
 import { gridCols, computeGridLabels, labelValue, cellAppearance, isWalkway } from '@/lib/barnGrid';
 import { buildLayerIndex, layerCell, layerById, layerLegend } from '@/lib/stallLayers';
 
@@ -203,6 +203,30 @@ function buildStallingChartHtml({
             }
             return `<div class="grid" style="grid-template-columns:26px repeat(${width}, 1fr)">${cells}</div>`;
         };
+        // An RV area with a turned spot prints as free rows, like the editor and the public chart:
+        // upright 64x104, sideways 104x62. Column labels are left out (columns no longer line up).
+        // Areas with no turned spot keep the fixed grid above, unchanged.
+        if (rvSpotsHaveRotation(units)) {
+            let rowsHtml = '';
+            for (let ri = 0; ri < rowCount; ri++) {
+                const rowUnits = units.slice(ri * cols, ri * cols + cols);
+                const boxes = rowUnits.map(unit => {
+                    const size = normalizeRvRotation(unit.rotation) === 90 ? 'side' : 'up';
+                    let html = cellHtml(unit, { useLayer }).replace('class="cell', `class="cell ${size}`);
+                    const deg = rvTiltDeg(unit);
+                    // Turn the text back the other way so it reads upright inside the tilted box.
+                    if (deg) html = html.replace(/^(<div class="cell[^>]*>)([\s\S]*)<\/div>$/, (m, open, inner) => `${open}<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;max-width:100%;transform:rotate(${-deg}deg)">${inner}</div></div>`);
+                    // A 45 / -45 spot is drawn tilted and a little smaller, in side room of its own.
+                    return deg ? `<div style="flex:none;margin:0 ${RV_TILT_MARGIN_PX}px;transform:rotate(${deg}deg) scale(${RV_TILT_SCALE})">${html}</div>` : html;
+                }).join('');
+                rowsHtml += `<div class="frow"><div class="hcell rlabel">${esc(labelValue(rowLabels, defRows, ri))}</div>${boxes}</div>`;
+                if (ri < rowCount - 1 && roadsAfter.includes(ri)) rowsHtml += `<div class="road froad">Roadway</div>`;
+            }
+            return `<section class="barn">
+            ${hideName ? '' : `<h2>${esc(name)} <span class="meta">${assigned}/${total} assigned</span></h2>`}
+            <div class="freerows">${rowsHtml}</div>
+        </section>`;
+        }
         const strips = [];
         for (let c0 = 0; c0 < cols; c0 += MAX_PRINT_COLS) strips.push(stripGrid(c0, Math.min(cols, c0 + MAX_PRINT_COLS)));
         return `<section class="barn">
@@ -275,6 +299,12 @@ function buildStallingChartHtml({
         .cell .num2{font-size:11px;font-family:ui-monospace,monospace;color:#64748b;font-weight:700;margin-top:2px}
         .cell .num3{font-size:10px;font-family:ui-monospace,monospace;color:#64748b;font-weight:600;margin-top:1px}
         .grid + .grid{margin-top:16px;page-break-inside:avoid}
+        .freerows{display:flex;flex-direction:column;gap:6px;page-break-inside:avoid}
+        .frow{display:flex;align-items:flex-start;gap:6px}
+        .frow .rlabel{width:26px;flex:none;align-self:center}
+        .cell.up{width:64px;height:104px;min-height:0;flex:none}
+        .cell.side{width:104px;height:62px;min-height:0;flex:none}
+        .freerows .froad{margin-left:32px;align-self:stretch}
         .cell.room.road{background:#fde68a;border-color:#f59e0b;color:#92400e;font-weight:700;font-size:11px;text-transform:uppercase}
         .cell.taken{padding-bottom:6px}
         .cell.taken .name{font-size:14px;font-weight:700;text-align:center;line-height:1.15;word-break:break-word;color:#fff}

@@ -64,7 +64,12 @@ const MembershipRoute = ({ children, requiredPermission }) => {
                 setShowAccessChecked(true);
             });
         return () => { cancelled = true; };
-    }, [showId, user, isAdmin]);
+        // Depend on the user's ID, not the user object: Supabase hands back a NEW user
+        // object on every token refresh / tab refocus. With the object here, each one
+        // re-ran this check, flipped showAccessChecked to false and replaced the whole
+        // page with a spinner — closing every open barn and losing unsaved work.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [showId, user?.id, isAdmin]);
 
     if (loading) {
         return (

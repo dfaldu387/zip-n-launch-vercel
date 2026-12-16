@@ -278,3 +278,15 @@ select:-webkit-autofill {
   border-radius: inherit;
   transition: background-color 600000s 0s, color 600000s 0s;
 }
+/* Housing grids zoomed out below 30% (Robert 12-16): boxes become plain colour
+   blocks for the overview — text and icons are hidden because they are unreadable
+   at that size. Colours, clicking and dragging still work. */
+.grid-tiny, .grid-tiny * { color: transparent !important; text-shadow: none !important; }
+.grid-tiny input::placeholder { color: transparent !important; }
+
+/* A 45 / -45 RV spot in the Housing editor (Robert 12-16): the spot is drawn tilted, but its
+   number is drawn again upright on top. The spot's own tilted text is hidden, and shown
+   again (dark) while you type into it so the typing is visible. */
+.rv-tilt-in, .rv-tilt-in * { color: transparent !important; }
+.rv-tilt:focus-within .rv-tilt-in * { color: #0f172a !important; }
+.rv-tilt:focus-within .rv-tilt-num { display: none; }

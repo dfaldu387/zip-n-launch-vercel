@@ -68,7 +68,7 @@ const NotificationSettingsPanel = lazy(() => import('@/components/housing/Notifi
 import { AssignedChips, HorseChips } from '@/components/housing/AssignedChips';
 import { getRequestedStallCount, getAssignedStallsForBooking, assignStallToBooking, unassignBookingStalls, getLiveBookingIds, isStallHeld } from '@/lib/stallAssignment';
 import { campingTypeDeleteBlock, bookedQtyByType, campingTypeLabel, paintCampingType, getCampingTypes, areaFieldsFromTypes, campingTypeTotal, updateCampingType, duplicateCampingType, removeCampingType, newCampingType, assignedCountByType } from '@/lib/rvCampingTypes';
-import { unassignBookingRvSpots, ensureAllRvSpots, getRequestedRvCount, getAssignedRvSpotsForBooking, ensureRvSpots, setRvCustomNumber, fillRvSequence, clearRvCustomNumbers, duplicateRvNumbers, setRvSpotType, setRvSpotAmps, copyRvLayout, addRvRow, addRvColumn, removeRvRow, removeRvColumn, sellableRvSpotCount, paintRvEmpty, setRvSpotLabel } from '@/lib/rvAssignment';
+import { unassignBookingRvSpots, ensureAllRvSpots, getRequestedRvCount, getAssignedRvSpotsForBooking, ensureRvSpots, setRvCustomNumber, fillRvSequence, clearRvCustomNumbers, duplicateRvNumbers, setRvSpotType, setRvSpotAmps, copyRvLayout, addRvRow, addRvColumn, removeRvRow, removeRvColumn, sellableRvSpotCount, paintRvEmpty, setRvSpotLabel, setRvSpotRotation, nextRvRotation, rvTiltStyle } from '@/lib/rvAssignment';
 import { beddingItemsOf } from '@/lib/stallLayers';
 import { downloadInvoicePdf, computeBookingTotal } from '@/lib/invoiceGenerator';
 import { getBookingDisplayStatus, pairStallUnits, stallUnitPrice } from '@/lib/bookingPricing';
@@ -606,13 +606,17 @@ const PAINT_TYPES = CELL_TYPES.filter(t => !ROOM_TYPES.has(t.id));
 
 // "Zoom" slider for a grid (Robert 11-09: slide the boxes bigger and smaller instead of
 // Small / Medium / Large). Only changes how big the grid is DRAWN in this editor.
-const ZOOM_MIN = 40;
+// 12-16: floor lowered 40 -> 10 so a whole big barn / RV lot fits on one screen.
+// Below ZOOM_TINY the text is hidden (see .grid-tiny in index.css).
+const ZOOM_MIN = 10;
 const ZOOM_MAX = 200;
+const ZOOM_TINY = 30;
+const zoomStep = (z) => (z <= 40 ? 5 : 10);
 const GridZoomBar = ({ zoom, setZoom, onFit, className }) => (
     <div className={cn('flex items-center gap-2', className)}>
         <span className="text-xs text-muted-foreground shrink-0">Zoom</span>
         <Button type="button" variant="outline" size="icon" className="h-7 w-7 shrink-0" title="Smaller"
-            disabled={zoom <= ZOOM_MIN} onClick={() => setZoom(Math.max(ZOOM_MIN, zoom - 10))}><Minus className="h-3.5 w-3.5" /></Button>
+            disabled={zoom <= ZOOM_MIN} onClick={() => setZoom(Math.max(ZOOM_MIN, zoom - zoomStep(zoom - 1)))}><Minus className="h-3.5 w-3.5" /></Button>
         <input
             type="range" min={ZOOM_MIN} max={ZOOM_MAX} step={5} value={zoom}
             onChange={(e) => setZoom(Number(e.target.value))}
@@ -820,7 +824,7 @@ const StallMap = ({
                 </div>
             )}
             <div ref={scrollRef} onScroll={syncScroll} className="overflow-x-auto w-full max-w-full">
-                <div style={zoom !== 100 ? { zoom: zoom / 100 } : undefined} className={cn('inline-flex flex-col rounded-md border bg-background/60 p-3', tight ? 'gap-0' : 'gap-1.5')}>
+                <div style={zoom !== 100 ? { zoom: zoom / 100 } : undefined} className={cn('inline-flex flex-col rounded-md border bg-background/60 p-3', tight ? 'gap-0' : 'gap-1.5', zoom < ZOOM_TINY && 'grid-tiny')}>
                     {/* Column handles — insert a column here / remove this column */}
                     {canEditGrid && (
                         <div className={cn('flex items-stretch', tight ? 'gap-0' : 'gap-1.5')}>
@@ -1821,9 +1825,10 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
     const typeById = Object.fromEntries(campingTypes.map(t => [t.id, t]));
     const [rvTool, setRvTool] = useState('number');
     // How big the spots are drawn in this editor only (Robert 11-03). Never saved: it does not touch the layout, the printed chart or the public chart.
-    // A slider now (Robert 11-09): 40% to 200%, 100% = the old Normal size.
+    // A slider now (Robert 11-09): 10% to 200% (12-16), 100% = the old Normal size.
     const [rvZoom, setRvZoom] = useState(100);
-    const cellSize = 'h-24 w-14';
+    // Upright spot = 56x96px; a sideways (90°) spot is the same box turned: 96x56px (Robert 12-16).
+    const rvCellSize = (spot) => (spot?.rotation === 90 ? 'h-14 w-24' : 'h-24 w-14');
     // Colour-coded Empty spots, like the barn map: pick a colour, drag across spots, then type a word.
     const [rvEmptyColor, setRvEmptyColor] = useState('gray');
     const rvScrollRef = useRef(null);
@@ -1835,8 +1840,16 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
         if (natural) setRvZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.floor((el.clientWidth / natural) * 100))));
     };
     const rvPaintingRef = useRef(false);
+    // "Select & rotate" tool (Robert 12-16): spots you picked, and whether a drag is adding or removing.
+    const [rvSelected, setRvSelected] = useState(() => new Set());
+    const rvSelModeRef = useRef(null);
+    const toggleRvSelected = (id, mode) => setRvSelected(prev => {
+        const next = new Set(prev);
+        if (mode === 'remove') next.delete(id); else next.add(id);
+        return next;
+    });
     useEffect(() => {
-        const stop = () => { rvPaintingRef.current = false; };
+        const stop = () => { rvPaintingRef.current = false; rvSelModeRef.current = null; };
         window.addEventListener('pointerup', stop);
         return () => window.removeEventListener('pointerup', stop);
     }, []);
@@ -2151,14 +2164,29 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
                                         <span className="text-muted-foreground">Click a spot to:</span>
-                                        {[['number', 'Type its number'], ['empty', 'Colour an empty area'], ['label', 'Type a label'], ['clear', 'Make a normal spot'], ['blocked', 'Mark blocked'], ['roadway', 'Mark roadway'], ['power', 'Camping type']].map(([key, label]) => (
+                                        {[['number', 'Type its number'], ['empty', 'Colour an empty area'], ['label', 'Type a label'], ['clear', 'Make a normal spot'], ['blocked', 'Mark blocked'], ['roadway', 'Mark roadway'], ['power', 'Camping type'], ['rotate', 'Rotate spot'], ['select', 'Select & rotate']].map(([key, label]) => (
                                             <Button
                                                 key={key} type="button" size="sm" className="h-7 text-xs"
                                                 variant={rvTool === key ? 'default' : 'outline'}
-                                                onClick={() => setRvTool(key)}
+                                                onClick={() => { setRvTool(key); if (key !== 'select') setRvSelected(new Set()); }}
                                             >{label}</Button>
                                         ))}
                                     </div>
+                                    {rvTool === 'select' && (
+                                        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 p-2">
+                                            <span className="text-muted-foreground">Click or drag across spots to pick them, then turn them together.</span>
+                                            <span className="font-semibold">{rvSelected.size} selected</span>
+                                            <Button type="button" size="sm" variant="outline" className="h-7 text-xs"
+                                                onClick={() => setRvSelected(new Set(rvSpots.map(s => s.id)))}>Select all</Button>
+                                            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={!rvSelected.size}
+                                                onClick={() => setRvSelected(new Set())}>Clear</Button>
+                                            <span className="text-muted-foreground ml-2">Turn to:</span>
+                                            {[[0, 'Upright'], [90, 'Sideways'], [45, '45°'], [-45, '-45°']].map(([deg, label]) => (
+                                                <Button key={deg} type="button" size="sm" className="h-7 text-xs" disabled={!rvSelected.size}
+                                                    onClick={() => { const next = setRvSpotRotation(rvArea, [...rvSelected], deg); if (next) writeSpots(next); }}>{label}</Button>
+                                            ))}
+                                        </div>
+                                    )}
                                     {rvTool === 'power' && (
                                         <div className="flex flex-wrap items-center gap-2">
                                             <span className="text-muted-foreground">Camping type:</span>
@@ -2190,12 +2218,56 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
                                     <GridZoomBar zoom={rvZoom} setZoom={setRvZoom} onFit={fitRvWidth} />
                                     {/* No inner scroll box: the grid grows down the page so the whole chart is visible. */}
                                     <div ref={rvScrollRef} className="overflow-x-auto pb-1 w-full max-w-full min-w-0">
-                                      <div style={rvZoom !== 100 ? { zoom: rvZoom / 100 } : undefined} className="inline-block min-w-full">
+                                      <div style={rvZoom !== 100 ? { zoom: rvZoom / 100 } : undefined} className={cn('inline-block min-w-full', rvZoom < ZOOM_TINY && 'grid-tiny')}>
                                         {rvRows.map((row, ri) => (
                                             <React.Fragment key={ri}>
-                                                <div className="flex gap-1.5">
+                                                <div className="flex items-start gap-1.5">
                                                     {row.map(spot => {
+                                                        const tilt = rvTiltStyle(spot);
+                                                        const el = (() => {
+                                                        const cellSize = rvCellSize(spot);
                                                         const dup = rvDuplicates.has(String(spot.number).toLowerCase());
+                                                        if (rvTool === 'select') {
+                                                            const picked = rvSelected.has(spot.id);
+                                                            return (
+                                                                <button
+                                                                    key={spot.id} type="button"
+                                                                    title={picked ? 'Picked - click to unpick' : 'Click or drag to pick'}
+                                                                    onPointerDown={(e) => { e.preventDefault(); rvSelModeRef.current = picked ? 'remove' : 'add'; toggleRvSelected(spot.id, rvSelModeRef.current); }}
+                                                                    onPointerEnter={() => { if (rvSelModeRef.current) toggleRvSelected(spot.id, rvSelModeRef.current); }}
+                                                                    className={cn(
+                                                                        cellSize, 'shrink-0 rounded-sm border text-center text-[10px] font-mono font-semibold select-none touch-none',
+                                                                        spot.bookingId ? 'bg-blue-600 text-white border-blue-700'
+                                                                            : spot.type === 'roadway' ? 'bg-amber-200/70 border-amber-400/60 text-amber-800'
+                                                                                : spot.type === 'blocked' ? 'bg-muted text-muted-foreground border-muted-foreground/40'
+                                                                                    : spot.type === 'empty' ? 'bg-muted/30 border-dashed border-muted-foreground/30 text-muted-foreground/60'
+                                                                                        : 'bg-background border-muted-foreground/40',
+                                                                        picked && 'ring-2 ring-primary ring-offset-1',
+                                                                        picked && !spot.bookingId && 'bg-primary/15',
+                                                                    )}
+                                                                >{spot.type === 'blocked' ? 'Blocked' : spot.type === 'roadway' ? 'Road' : spot.type === 'empty' ? 'Empty' : spot.number}</button>
+                                                            );
+                                                        }
+                                                        if (rvTool === 'rotate') {
+                                                            // Each click turns the spot one step: upright -> sideways -> 45° -> -45° -> upright.
+                                                            const turned = !!spot.rotation;
+                                                            return (
+                                                                <button
+                                                                    key={spot.id} type="button"
+                                                                    title={`Click to turn: ${spot.rotation === 90 ? 'sideways → 45°' : spot.rotation === 45 ? '45° → -45°' : spot.rotation === -45 ? '-45° → upright' : 'upright → sideways'}`}
+                                                                    onClick={() => { const next = setRvSpotRotation(rvArea, spot.id, nextRvRotation(spot.rotation)); if (next) writeSpots(next); }}
+                                                                    className={cn(
+                                                                        cellSize, 'shrink-0 rounded-sm border text-center text-[10px] font-mono font-semibold hover:ring-2 hover:ring-primary/40',
+                                                                        spot.bookingId ? 'bg-blue-600 text-white border-blue-700'
+                                                                            : spot.type === 'roadway' ? 'bg-amber-200/70 border-amber-400/60 text-amber-800'
+                                                                                : spot.type === 'blocked' ? 'bg-muted text-muted-foreground border-muted-foreground/40'
+                                                                                    : spot.type === 'empty' ? 'bg-muted/30 border-dashed border-muted-foreground/30 text-muted-foreground/60'
+                                                                                        : 'bg-background border-muted-foreground/40',
+                                                                        turned && 'ring-1 ring-primary/50',
+                                                                    )}
+                                                                >{spot.type === 'blocked' ? 'Blocked' : spot.type === 'roadway' ? 'Road' : spot.type === 'empty' ? 'Empty' : spot.number}</button>
+                                                            );
+                                                        }
                                                         if (rvTool === 'power') {
                                                             if (spot.type) return <div key={spot.id} className={cn(cellSize, 'shrink-0 rounded-sm border border-dashed bg-muted/30 opacity-50')} />;
                                                             const ct = typeById[spot.campingTypeId];
@@ -2303,6 +2375,19 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
                                                                     dup && 'ring-2 ring-amber-500',
                                                                 )}
                                                             />
+                                                        );
+                                                        })();
+                                                        // A 45° / -45° spot is drawn tilted inside its own space.
+                                                        // The number is drawn again, upright, on top (the spot's own text is hidden
+                                                        // by .rv-tilt-in in index.css, and shown while typing into it).
+                                                        if (!tilt) return el;
+                                                        const tiltLabel = spot.type === 'blocked' ? 'Blocked' : spot.type === 'roadway' ? 'Road' : spot.type === 'empty' ? '' : spot.number;
+                                                        return (
+                                                            <div key={spot.id} className="rv-tilt relative shrink-0" style={{ margin: tilt.margin }}>
+                                                                <div className="rv-tilt-in" style={{ transform: tilt.transform }}>{el}</div>
+                                                                <span className="rv-tilt-num pointer-events-none absolute inset-0 flex items-center justify-center text-[10px] font-mono font-semibold"
+                                                                    style={{ color: spot.bookingId ? '#fff' : '#0f172a' }}>{tiltLabel}</span>
+                                                            </div>
                                                         );
                                                     })}
                                                 </div>
@@ -8369,18 +8454,35 @@ const HousingGroundsManagerPage = () => {
     const enqueueWrite = useMemo(() => createSerialQueue(), []);
     const commitShowData = useCallback((buildNext) => enqueueWrite(async () => {
         if (!selectedShowId) return null;
-        const { data: row, error: readError } = await supabase
+        // maybeSingle (not single): zero rows used to surface as the confusing
+        // "Cannot coerce the result to a single JSON object". Zero rows means the
+        // login token lapsed or access changed mid-session — refresh once and retry,
+        // then explain in plain words. We never write without reading the latest copy
+        // first, so a missing row must stop the save (writing blind could wipe data).
+        const readLatest = () => supabase
             .from('projects')
             .select('project_data')
             .eq('id', selectedShowId)
-            .single();
+            .maybeSingle();
+        let { data: row, error: readError } = await readLatest();
+        if (!readError && !row) {
+            await supabase.auth.refreshSession();
+            ({ data: row, error: readError } = await readLatest());
+        }
         if (readError) throw readError;
-        const { data: updatedData, result } = buildNext(row?.project_data || {});
-        const { error } = await supabase
+        if (!row) {
+            throw new Error('Could not load the latest saved copy of this show. Your login may have expired or your access changed. Please refresh the page (or sign in again) and retry — your last saved data is safe.');
+        }
+        const { data: updatedData, result } = buildNext(row.project_data || {});
+        const { data: written, error } = await supabase
             .from('projects')
             .update({ project_data: updatedData })
-            .eq('id', selectedShowId);
+            .eq('id', selectedShowId)
+            .select('id');
         if (error) throw error;
+        if (!written?.length) {
+            throw new Error('The save was not accepted (no permission to update this show). Please refresh the page or sign in again.');
+        }
         setSelectedShow(prev => ({ ...prev, project_data: updatedData }));
         setShows(prev => prev.map(s => s.id === selectedShowId ? { ...s, project_data: updatedData } : s));
         return result;
