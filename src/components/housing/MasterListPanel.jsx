@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -13,7 +14,7 @@ import {
 import { ConfirmationDialog } from '@/components/ConfirmationDialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/lib/supabaseClient';
-import { Search, Download, Printer, ArrowUpDown, ArrowUp, ArrowDown, ClipboardList, ChevronRight, ChevronDown, Mail, Phone, Users, FileText, Loader2, Pencil, Trash2, Check, X, MoreVertical, StickyNote, History, Camera } from 'lucide-react';
+import { Search, Download, Printer, ArrowUpDown, ArrowUp, ArrowDown, ClipboardList, ChevronRight, ChevronDown, Mail, Phone, Users, FileText, Loader2, Pencil, Trash2, Check, X, MoreVertical, StickyNote, History, Camera, Maximize2 } from 'lucide-react';
 import { getRequestedStallCount, getAssignedStallsForBooking } from '@/lib/stallAssignment';
 import { ensureAllRvSpots, getAssignedRvSpotsForBooking } from '@/lib/rvAssignment';
 import { computeBookingTotal } from '@/lib/bookingPricing';
@@ -25,6 +26,7 @@ import { getHorseSlots, healthStatus, describeRequestResult, isRequestable, getR
 import { useToast } from '@/components/ui/use-toast';
 import { requestMatchesRow, statusLabel as groundsStatusLabel } from '@/lib/maintenanceRequests';
 import { HorseHealthDocs, HealthBadge } from '@/components/housing/HorseHealthDocs';
+import { buildHealthDocsPdf, countHealthPapers } from '@/lib/healthDocsPdf';
 
 const fmtMoney = (n) => `$${(Number(n) || 0).toFixed(2)}`;
 
@@ -400,10 +402,98 @@ const SupplyFulfillmentBox = ({ row, isCurrent, showTitle, showId, deliverySecre
     );
 };
 
+const escHtml = (v) => String(v ?? '').replace(/[&<>"]/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// One order on one clean page (Robert 2026-12-14): opens the browser's print dialog,
+// where "Save as PDF" gives the file. Portrait; the activity log is optional.
+const printOrderPdf = ({ r, showName, docKinds, includeLog, logEntries, balanceDue }) => {
+    const e = escHtml;
+    const { human } = exportStamp();
+    const kinds = docKinds || [];
+    const line = (label, value) => value ? `<tr><th>${e(label)}</th><td>${value}</td></tr>` : '';
+    const stay = (r.arrivalLabel || r.departureLabel)
+        ? `${e(r.arrivalLabel || '?')} – ${e(r.departureLabel || '?')}${r.departureYear ? `, ${e(r.departureYear)}` : ''}${r.nights > 0 ? ` (${r.nights} night${r.nights === 1 ? '' : 's'})` : ''}`
+        : '';
+    const horsesHtml = r.horseSlots.length
+        ? `<table class="grid"><thead><tr><th>#</th><th>Horse</th>${kinds.map(k => `<th>${e(k.label)}</th>`).join('')}</tr></thead><tbody>${
+            r.horseSlots.map((s, i) => `<tr><td>${i + 1}</td><td>${e(s.name || '—')}</td>${
+                kinds.map(k => `<td>${s[k.key] ? 'Received' : '<span class="bad">Missing</span>'}</td>`).join('')}</tr>`).join('')
+        }</tbody></table>`
+        : '<p class="muted">No horses listed</p>';
+    const suppliesHtml = r.supplies.length
+        ? `<ul>${r.supplies.map(s => `<li>${e(s.name)} × ${e(s.qty)}</li>`).join('')}</ul>${r.supplyStatus ? `<p class="muted">Status: ${e(r.supplyStatus)}</p>` : ''}`
+        : '<p class="muted">No supplies ordered</p>';
+    const stayLinesHtml = r.stayLines.length
+        ? `<ul>${r.stayLines.map(l => `<li>${e(l.qty)} × ${e(l.name)} — ${e(l.flat ? 'Flat, full stay' : l.nightsText ? `Nights: ${l.nightsText}` : 'Nightly, full stay')}</li>`).join('')}</ul>`
+        : '';
+    const logHtml = includeLog
+        ? `<h2>Activity Log</h2>${logEntries.length
+            ? `<table class="grid"><tbody>${logEntries.map(x => `<tr><td class="nw">${e(fmtDateTime(x.at))}</td><td>${e(x.message)}</td></tr>`).join('')}</tbody></table>`
+            : '<p class="muted">No activity recorded</p>'}`
+        : '';
+    const html = `<!doctype html><html><head><title>${e(showName)} — ${e(r.name)} #${e(r.ref)}</title>
+        <style>
+            *{box-sizing:border-box}
+            @page{size:portrait;margin:14mm}
+            body{font-family:system-ui,Arial,sans-serif;color:#111;font-size:14.5px;margin:0}
+            h1{font-size:24px;margin:0 0 3px}
+            h2{font-size:15px;margin:22px 0 8px;padding-bottom:3px;border-bottom:1px solid #ccc;text-transform:uppercase;letter-spacing:.03em}
+            .sub{color:#666;font-size:13px;margin:0 0 3px}
+            .muted{color:#666;font-size:13px;margin:2px 0}
+            .bad{color:#b91c1c;font-weight:600}
+            .cols{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
+            table{border-collapse:collapse;width:100%}
+            table.kv th{text-align:left;font-weight:600;color:#555;width:34%;padding:3px 8px 3px 0;vertical-align:top}
+            table.kv td{padding:3px 0}
+            table.grid{font-size:13px}
+            table.grid th,table.grid td{border:1px solid #ccc;padding:5px 8px;text-align:left}
+            table.grid th{background:#f3f4f6}
+            td.nw{white-space:nowrap;width:1%}
+            ul{margin:2px 0;padding-left:18px}
+            section{break-inside:avoid}
+        </style></head><body>
+        <p class="sub">${e(showName)} — Order details</p>
+        <h1>${e(r.name)} <span class="muted">#${e(r.ref)}</span></h1>
+        <p class="sub">Generated ${e(human)}</p>
+        <div class="cols">
+            <section><h2>Contact</h2><table class="kv">
+                ${line('Exhibitor', e(r.name))}${line('Email', e(r.email))}${line('Phone', e(r.phone))}
+                ${line('Trainer / Group', e(r.trainer))}${line('Trainer email', e(r.trainerEmail))}${line('Trainer phone', e(r.trainerPhone))}
+            </table></section>
+            <section><h2>Status &amp; Payment</h2><table class="kv">
+                ${line('Booking', e(String(r.status).replace('_', ' ')))}
+                ${line('Payment', e(PAYMENT_LABELS[r.paymentStatus] || r.paymentStatus))}
+                ${r.paymentStatus === 'check' && r.checkNumber ? line('Check #', e(r.checkNumber)) : ''}
+                ${line('Amount', e(fmtMoney(r.amount)))}${line('Paid', e(fmtMoney(r.paidAmount)))}${line('Balance due', e(fmtMoney(balanceDue)))}
+                ${line('Stay', stay)}
+                ${line('Booked', r.booking.createdAt ? e(fmtDateTime(r.booking.createdAt)) : '')}
+            </table></section>
+        </div>
+        <div class="cols">
+            <section><h2>Stalls (${r.assignedCount}${r.stalls ? ` of ${r.stalls}` : ''})</h2>
+                <p>${r.stallNumbers ? e(r.stallNumbers) : '<span class="muted">Unassigned</span>'}</p></section>
+            <section><h2>RV${r.rv > 0 ? ` (${r.rvAssignedCount} of ${r.rv})` : ''}</h2>
+                <p>${r.rv > 0 ? (r.rvSpotNumbers ? e(r.rvSpotNumbers) : '<span class="muted">Unassigned</span>') : '<span class="muted">No RV booked</span>'}</p></section>
+        </div>
+        ${stayLinesHtml ? `<section><h2>Booked Stalls &amp; RV — Nights</h2>${stayLinesHtml}</section>` : ''}
+        <section><h2>Supplies</h2>${suppliesHtml}</section>
+        <section><h2>Horses (${r.horses}) &amp; Health Documents</h2>${horsesHtml}</section>
+        <section><h2>Notes</h2><p style="white-space:pre-wrap">${r.booking.notes ? e(r.booking.notes) : '<span class="muted">No notes</span>'}</p></section>
+        ${logHtml}
+        </body></html>`;
+    const w = window.open('', '_blank');
+    if (!w) return;
+    w.document.write(html);
+    w.document.close();
+    w.focus();
+    w.print();
+};
+
 // One row (collapsed + expandable detail) — its own component so Edit/Delete
 // can hold local draft/confirm state without re-rendering the whole table.
 const MasterListRow = ({
-    r, isOpen, onToggleExpand, supplyOrders = [], groundsRequests = [], showId, deliverySecrets = {},
+    r, isOpen, onToggleExpand, showName = 'Show', onHealthPdf, healthBusy = false, farmOrderCount = 1, supplyOrders = [], groundsRequests = [], showId, deliverySecrets = {},
     horseDocSecrets = {}, onEnsureHorseDocSecret, onRequestHorseDocs, onUpdateFields, docKinds,
     onUpdateField, onRecordPayment, onStatusChange, onRemove, onDownloadInvoice, onEmailInvoice, invoicingId, onLogActivity,
 }) => {
@@ -413,6 +503,22 @@ const MasterListRow = ({
     // Activity Log: newest first; bookings from before the log existed still get a
     // sensible first line, synthesized from when they were booked.
     const [logExpanded, setLogExpanded] = useState(false);
+    // Full-screen order view (Robert 2026-12-14) + its print option.
+    const [fullOpen, setFullOpen] = useState(false);
+    const [includeLog, setIncludeLog] = useState(false);
+    useEffect(() => {
+        if (!fullOpen) return undefined;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const onKey = (e) => {
+            if (e.key !== 'Escape') return;
+            // Esc belongs to an open dialog / menu first; only close the screen when none is open.
+            if (document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]')) return;
+            setFullOpen(false);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => { document.body.style.overflow = prevOverflow; window.removeEventListener('keydown', onKey); };
+    }, [fullOpen]);
     const logEntries = booking.activityLog?.length
         ? [...booking.activityLog].reverse()
         : (booking.createdAt ? [{ at: booking.createdAt, message: 'Booking created' }] : []);
@@ -444,7 +550,7 @@ const MasterListRow = ({
     const startEditNotes = () => {
         setNotesDraft(booking.notes || '');
         setIsEditingNotes(true);
-        if (!isOpen) onToggleExpand();
+        if (!isOpen && !fullOpen) onToggleExpand();
     };
     const saveNotes = () => {
         if (notesDraft !== (booking.notes || '')) onUpdateField(booking.id, 'notes', notesDraft);
@@ -464,7 +570,7 @@ const MasterListRow = ({
         setPayError('');
         setConfirmDelete(false);
         setIsEditing(true);
-        if (!isOpen) onToggleExpand();
+        if (!isOpen && !fullOpen) onToggleExpand();
     };
     const cancelEdit = () => { setDraft(null); setIsEditing(false); setPayError(''); };
     const saveEdit = () => {
@@ -541,170 +647,13 @@ const MasterListRow = ({
 
     const isEmailing = invoicingId === booking.id;
 
-    return (
-        <React.Fragment>
-            <tr className={cn('border-b last:border-0 hover:bg-muted/30', isOpen && 'bg-muted/20')}>
-                <td className="px-3 py-2 font-medium">
-                    <button
-                        type="button"
-                        onClick={onToggleExpand}
-                        className="inline-flex items-center gap-1.5 text-left hover:text-primary"
-                        title={isOpen ? 'Hide details' : 'Show details'}
-                    >
-                        {isOpen
-                            ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                            : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-                        <span>{r.name}</span>
-                    </button>
-                    <div className="flex items-center gap-1.5 pl-5">
-                        <span className="text-[10px] font-mono text-muted-foreground/70">#{r.ref}</span>
-                        {r.booking.orderType === 'live-supply' && (
-                            <Badge variant="outline" className="text-[9px] font-normal border-amber-400 text-amber-600">
-                                At-show reorder
-                            </Badge>
-                        )}
-                    </div>
-                </td>
-                <td className="px-3 py-2 text-muted-foreground">
-                    {r.trainer || (r.trainerEmail || r.trainerPhone ? '' : '—')}
-                    {(r.trainerEmail || r.trainerPhone) && (
-                        <div className="text-[10px] text-muted-foreground/70 leading-tight">
-                            {[r.trainerEmail, r.trainerPhone].filter(Boolean).join(' · ')}
-                        </div>
-                    )}
-                </td>
-                <td className="px-3 py-2 text-center tabular-nums">{r.stalls || '—'}</td>
-                <td className="px-3 py-2">
-                    {r.stalls > 0 ? (
-                        <div className="flex items-center gap-1 flex-wrap justify-center">
-                            {r.assignedCount === 0 ? (
-                                <Badge variant="outline" className="text-[10px] border-rose-400 text-rose-500">Unassigned</Badge>
-                            ) : (
-                                <>
-                                    <AssignedChips numbers={r.stallNumbersArr} places={r.stallPlaces} color="bg-emerald-600" noun="Stalls" owner={r.name} />
-                                    {partial && (
-                                        <span className="text-[10px] text-amber-600 font-medium">• {r.stalls - r.assignedCount} left</span>
-                                    )}
-                                </>
-                            )}
-                        </div>
-                    ) : <span className="text-muted-foreground flex justify-center">—</span>}
-                </td>
-                <td className="px-3 py-2">
-                    {r.rv > 0 ? (
-                        <div className="flex items-center gap-1 flex-wrap justify-center">
-                            {r.rvAssignedCount === 0 ? (
-                                <Badge variant="outline" className="text-[10px] border-rose-400 text-rose-500">Unassigned</Badge>
-                            ) : (
-                                <AssignedChips numbers={r.rvSpotNumbersArr} places={r.rvPlaces} color="bg-violet-600" noun="RV" owner={r.name} />
-                            )}
-                        </div>
-                    ) : <span className="text-muted-foreground flex justify-center">—</span>}
-                </td>
-                <td className="px-3 py-2">
-                    {r.supplies.length > 0 ? (
-                        <div className="flex items-center gap-1 flex-wrap">
-                            {r.supplies.map((s, i) => (
-                                <Badge key={i} variant="outline" className="text-[10px] font-normal whitespace-nowrap">
-                                    {s.name} <span className="ml-1 font-semibold tabular-nums">×{s.qty}</span>
-                                </Badge>
-                            ))}
-                        </div>
-                    ) : <span className="text-muted-foreground">—</span>}
-                </td>
-                <td className="px-3 py-2 text-center">
-                    <span className="tabular-nums font-medium">{r.horses || '—'}</span>
-                    {r.horseNamesStr && (
-                        <div className="text-[10px] text-muted-foreground mt-0.5 leading-tight">{r.horseNamesStr}</div>
-                    )}
-                </td>
-                <td className="px-3 py-2 text-center"><HealthBadge health={r.health} /></td>
-                <td className="px-3 py-2">
-                    <Badge className={cn('text-[10px] capitalize', STATUS_STYLES[r.status] || '')}>
-                        {r.status.replace('_', ' ')}
-                    </Badge>
-                </td>
-                <td className="px-3 py-2">
-                    <Badge className={cn('text-[10px] whitespace-nowrap', PAYMENT_STYLES[r.paymentStatus] || PAYMENT_STYLES.unpaid)}>
-                        {PAYMENT_LABELS[r.paymentStatus] || r.paymentStatus}
-                    </Badge>
-                    {r.paymentStatus === 'check' && r.checkNumber && (
-                        <div className="text-[10px] text-muted-foreground mt-0.5">Check #{r.checkNumber}</div>
-                    )}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums font-medium">{fmtMoney(r.amount)}</td>
-                <td className={cn('px-3 py-2 text-right tabular-nums font-medium',
-                    r.paidAmount > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}>
-                    {fmtMoney(r.paidAmount)}
-                </td>
-                <td className="px-3 py-2 text-center">
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-7 w-7" title="Actions">
-                                <MoreVertical className="h-4 w-4" />
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-52">
-                            <DropdownMenuItem onClick={() => onDownloadInvoice?.(booking)}>
-                                <FileText className="h-3.5 w-3.5 mr-2" /> Download invoice
-                            </DropdownMenuItem>
-                            {balanceDue > 0 && booking.email && (
-                                <DropdownMenuItem disabled={isEmailing} onClick={() => onEmailInvoice?.(booking)}>
-                                    {isEmailing
-                                        ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
-                                        : <Mail className="h-3.5 w-3.5 mr-2" />}
-                                    Email invoice
-                                </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onClick={startEdit}>
-                                <Pencil className="h-3.5 w-3.5 mr-2" /> Edit booking
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                                className="text-rose-600 focus:text-rose-600 focus:bg-rose-500/10"
-                                onClick={() => setConfirmDelete(true)}
-                            >
-                                <Trash2 className="h-3.5 w-3.5 mr-2" /> Delete booking
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                </td>
-            </tr>
-            <ConfirmationDialog
-                isOpen={confirmDelete}
-                onClose={() => setConfirmDelete(false)}
-                onConfirm={confirmDeleteBooking}
-                title="Delete this booking?"
-                description={
-                    `You're about to permanently delete the booking for `
-                    + `"${booking.exhibitorName || 'this exhibitor'}"`
-                    + (r.assignedCount ? ` — ${r.assignedCount} stall${r.assignedCount === 1 ? '' : 's'} assigned` : '')
-                    + (booking.status ? ` (${booking.status.replace('_', ' ')})` : '')
-                    + `. This can't be undone.`
-                }
-                confirmText={deleting ? 'Deleting…' : 'Delete booking'}
-                cancelText="Keep booking"
-            />
-            <ConfirmationDialog
-                isOpen={confirmUnpaidOnline}
-                onClose={() => setConfirmUnpaidOnline(false)}
-                onConfirm={commitSaveEdit}
-                title="Erase this online payment?"
-                description={
-                    `"${booking.exhibitorName || 'This booking'}" shows ${r.paymentStatus === 'partial' ? 'a partial online payment of' : 'paid online,'} `
-                    + `${fmtMoney(r.paidAmount)}. Setting it to Unpaid does NOT refund the exhibitor — `
-                    + `it only erases this app's record that they paid. Are you sure?`
-                }
-                confirmText="Yes, set to Unpaid"
-                cancelText="Keep payment record"
-            />
-            {isOpen && (
-                <tr className="border-b bg-muted/30">
-                    <td colSpan={13} className="px-4 py-3 text-xs">
-                        <div className="space-y-2.5">
+    // The order detail is built once and shown twice: in the drop-down under the row and
+    // in the full-screen view (Robert 2026-12-14), so the two can never drift apart.
+    const renderDetail = (full) => (
+                        <div className={cn('space-y-2.5', full && 'text-sm pt-3')}>
                             {/* Sticky identity bar — stays under the table header while the detail scrolls,
                                 so you always see whose booking this is (Robert 2026-09-24). */}
-                            <div className="sticky top-[37px] z-[5] -mx-4 px-4 py-2 bg-background border-y flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <div className={cn('sticky z-[5] -mx-4 px-4 py-2 bg-background border-y flex flex-wrap items-center gap-x-3 gap-y-1.5', full ? 'top-0' : 'top-[37px]')}>
                                 <Users className="h-4 w-4 text-primary shrink-0" />
                                 <span className="text-sm font-semibold">{r.name}</span>
                                 <span className="text-[11px] font-mono text-muted-foreground">#{r.ref}</span>
@@ -816,7 +765,7 @@ const MasterListRow = ({
 
                             {/* Vertical, labelled columns (Robert 2026-09-24): every block reads
                                 top-to-bottom under its own heading, like the Status/Payment columns. */}
-                            <div className="grid gap-x-4 gap-y-3 grid-cols-2 md:grid-cols-4 xl:grid-cols-[1.4fr_1.4fr_0.9fr_2.2fr_1fr_0.8fr_0.8fr_1.2fr]">
+                            <div className={cn('grid gap-x-4 gap-y-3 grid-cols-2 md:grid-cols-4', !full && 'xl:grid-cols-[1.4fr_1.4fr_0.9fr_2.2fr_1fr_0.8fr_0.8fr_1.2fr]', full && 'gap-y-5')}>
                                 <div className="space-y-1 min-w-0">
                                     <p className="font-semibold text-foreground">Contact Information</p>
                                     <p className="inline-flex items-center gap-1.5"><Users className="h-3 w-3 text-muted-foreground shrink-0" /> {r.name}</p>
@@ -1072,9 +1021,219 @@ const MasterListRow = ({
                                 </div>
                             </div>
                         </div>
-                    </td>
+    );
+
+    const fullScreenOverlay = (
+        <div className="fixed inset-0 z-50 bg-background flex flex-col" role="region" aria-label={`Order for ${r.name}`}>
+            <div className="shrink-0 border-b"><div className="max-w-7xl mx-auto w-full px-4 py-3 flex flex-wrap items-center gap-3">
+                <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground truncate">{showName}</p>
+                    <p className="font-semibold truncate">Order — {r.name} <span className="font-mono text-xs text-muted-foreground">#{r.ref}</span></p>
+                </div>
+                <div className="flex-1" />
+                <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer select-none">
+                    <input type="checkbox" checked={includeLog} onChange={(e) => setIncludeLog(e.target.checked)} />
+                    Include activity log
+                </label>
+                <Button variant="outline" size="sm" className="h-8 text-xs" disabled={healthBusy || !onHealthPdf || countHealthPapers([r]) === 0}
+                    title={countHealthPapers([r]) === 0 ? 'No health papers uploaded for this order yet' : "All health papers of this order's horses in one PDF"}
+                    onClick={() => onHealthPdf?.('order')}>
+                    {healthBusy ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <FileText className="h-3.5 w-3.5 mr-1" />}
+                    Health docs PDF
+                </Button>
+                {farmOrderCount > 1 && (
+                    <Button variant="outline" size="sm" className="h-8 text-xs" disabled={healthBusy || !onHealthPdf}
+                        title={`Health papers of all ${farmOrderCount} orders for ${r.name}`}
+                        onClick={() => onHealthPdf?.('farm')}>
+                        Farm health docs ({farmOrderCount} orders)
+                    </Button>
+                )}
+                <Button variant="outline" size="sm" className="h-8 text-xs"
+                    onClick={() => printOrderPdf({ r, showName, docKinds, includeLog, logEntries, balanceDue })}>
+                    <Printer className="h-3.5 w-3.5 mr-1" /> Print / PDF
+                </Button>
+                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setFullOpen(false)} title="Close (Esc)" aria-label="Close full screen">
+                    <X className="h-4 w-4" />
+                </Button>
+            </div></div>
+            <div className="flex-1 overflow-y-auto">
+                <div className="max-w-7xl mx-auto w-full px-4 pb-8">{renderDetail(true)}</div>
+            </div>
+        </div>
+    );
+
+    return (
+        <React.Fragment>
+            <tr className={cn('border-b last:border-0 hover:bg-muted/30', isOpen && 'bg-muted/20')}>
+                <td className="px-3 py-2 font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={onToggleExpand}
+                            className="shrink-0 text-muted-foreground hover:text-primary"
+                            title={isOpen ? 'Hide details' : 'Show details'}
+                            aria-label={isOpen ? 'Hide details' : 'Show details'}
+                        >
+                            {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setFullOpen(true)}
+                            className="inline-flex items-center gap-1 text-left hover:text-primary hover:underline"
+                            title="Open this order full screen"
+                        >
+                            <span>{r.name}</span>
+                            <Maximize2 className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+                        </button>
+                    </span>
+                    <div className="flex items-center gap-1.5 pl-5">
+                        <span className="text-[10px] font-mono text-muted-foreground/70">#{r.ref}</span>
+                        {r.booking.orderType === 'live-supply' && (
+                            <Badge variant="outline" className="text-[9px] font-normal border-amber-400 text-amber-600">
+                                At-show reorder
+                            </Badge>
+                        )}
+                    </div>
+                </td>
+                <td className="px-3 py-2 text-muted-foreground">
+                    {r.trainer || (r.trainerEmail || r.trainerPhone ? '' : '—')}
+                    {(r.trainerEmail || r.trainerPhone) && (
+                        <div className="text-[10px] text-muted-foreground/70 leading-tight">
+                            {[r.trainerEmail, r.trainerPhone].filter(Boolean).join(' · ')}
+                        </div>
+                    )}
+                </td>
+                <td className="px-3 py-2 text-center tabular-nums">{r.stalls || '—'}</td>
+                <td className="px-3 py-2">
+                    {r.stalls > 0 ? (
+                        <div className="flex items-center gap-1 flex-wrap justify-center">
+                            {r.assignedCount === 0 ? (
+                                <Badge variant="outline" className="text-[10px] border-rose-400 text-rose-500">Unassigned</Badge>
+                            ) : (
+                                <>
+                                    <AssignedChips numbers={r.stallNumbersArr} places={r.stallPlaces} color="bg-emerald-600" noun="Stalls" owner={r.name} />
+                                    {partial && (
+                                        <span className="text-[10px] text-amber-600 font-medium">• {r.stalls - r.assignedCount} left</span>
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    ) : <span className="text-muted-foreground flex justify-center">—</span>}
+                </td>
+                <td className="px-3 py-2">
+                    {r.rv > 0 ? (
+                        <div className="flex items-center gap-1 flex-wrap justify-center">
+                            {r.rvAssignedCount === 0 ? (
+                                <Badge variant="outline" className="text-[10px] border-rose-400 text-rose-500">Unassigned</Badge>
+                            ) : (
+                                <AssignedChips numbers={r.rvSpotNumbersArr} places={r.rvPlaces} color="bg-violet-600" noun="RV" owner={r.name} />
+                            )}
+                        </div>
+                    ) : <span className="text-muted-foreground flex justify-center">—</span>}
+                </td>
+                <td className="px-3 py-2">
+                    {r.supplies.length > 0 ? (
+                        <div className="flex items-center gap-1 flex-wrap">
+                            {r.supplies.map((s, i) => (
+                                <Badge key={i} variant="outline" className="text-[10px] font-normal whitespace-nowrap">
+                                    {s.name} <span className="ml-1 font-semibold tabular-nums">×{s.qty}</span>
+                                </Badge>
+                            ))}
+                        </div>
+                    ) : <span className="text-muted-foreground">—</span>}
+                </td>
+                <td className="px-3 py-2 text-center">
+                    <span className="tabular-nums font-medium">{r.horses || '—'}</span>
+                    {r.horseNamesStr && (
+                        <div className="text-[10px] text-muted-foreground mt-0.5 leading-tight">{r.horseNamesStr}</div>
+                    )}
+                </td>
+                <td className="px-3 py-2 text-center"><HealthBadge health={r.health} /></td>
+                <td className="px-3 py-2">
+                    <Badge className={cn('text-[10px] capitalize', STATUS_STYLES[r.status] || '')}>
+                        {r.status.replace('_', ' ')}
+                    </Badge>
+                </td>
+                <td className="px-3 py-2">
+                    <Badge className={cn('text-[10px] whitespace-nowrap', PAYMENT_STYLES[r.paymentStatus] || PAYMENT_STYLES.unpaid)}>
+                        {PAYMENT_LABELS[r.paymentStatus] || r.paymentStatus}
+                    </Badge>
+                    {r.paymentStatus === 'check' && r.checkNumber && (
+                        <div className="text-[10px] text-muted-foreground mt-0.5">Check #{r.checkNumber}</div>
+                    )}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums font-medium">{fmtMoney(r.amount)}</td>
+                <td className={cn('px-3 py-2 text-right tabular-nums font-medium',
+                    r.paidAmount > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}>
+                    {fmtMoney(r.paidAmount)}
+                </td>
+                <td className="px-3 py-2 text-center">
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-7 w-7" title="Actions">
+                                <MoreVertical className="h-4 w-4" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-52">
+                            <DropdownMenuItem onClick={() => onDownloadInvoice?.(booking)}>
+                                <FileText className="h-3.5 w-3.5 mr-2" /> Download invoice
+                            </DropdownMenuItem>
+                            {balanceDue > 0 && booking.email && (
+                                <DropdownMenuItem disabled={isEmailing} onClick={() => onEmailInvoice?.(booking)}>
+                                    {isEmailing
+                                        ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
+                                        : <Mail className="h-3.5 w-3.5 mr-2" />}
+                                    Email invoice
+                                </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem onClick={startEdit}>
+                                <Pencil className="h-3.5 w-3.5 mr-2" /> Edit booking
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                                className="text-rose-600 focus:text-rose-600 focus:bg-rose-500/10"
+                                onClick={() => setConfirmDelete(true)}
+                            >
+                                <Trash2 className="h-3.5 w-3.5 mr-2" /> Delete booking
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </td>
+            </tr>
+            <ConfirmationDialog
+                isOpen={confirmDelete}
+                onClose={() => setConfirmDelete(false)}
+                onConfirm={confirmDeleteBooking}
+                title="Delete this booking?"
+                description={
+                    `You're about to permanently delete the booking for `
+                    + `"${booking.exhibitorName || 'this exhibitor'}"`
+                    + (r.assignedCount ? ` — ${r.assignedCount} stall${r.assignedCount === 1 ? '' : 's'} assigned` : '')
+                    + (booking.status ? ` (${booking.status.replace('_', ' ')})` : '')
+                    + `. This can't be undone.`
+                }
+                confirmText={deleting ? 'Deleting…' : 'Delete booking'}
+                cancelText="Keep booking"
+            />
+            <ConfirmationDialog
+                isOpen={confirmUnpaidOnline}
+                onClose={() => setConfirmUnpaidOnline(false)}
+                onConfirm={commitSaveEdit}
+                title="Erase this online payment?"
+                description={
+                    `"${booking.exhibitorName || 'This booking'}" shows ${r.paymentStatus === 'partial' ? 'a partial online payment of' : 'paid online,'} `
+                    + `${fmtMoney(r.paidAmount)}. Setting it to Unpaid does NOT refund the exhibitor — `
+                    + `it only erases this app's record that they paid. Are you sure?`
+                }
+                confirmText="Yes, set to Unpaid"
+                cancelText="Keep payment record"
+            />
+            {isOpen && (
+                <tr className="border-b bg-muted/30">
+                    <td colSpan={13} className="px-4 py-3 text-xs">{renderDetail(false)}</td>
                 </tr>
             )}
+            {fullOpen && createPortal(fullScreenOverlay, document.body)}
         </React.Fragment>
     );
 };
@@ -1186,6 +1345,37 @@ const MasterListPanel = ({
     // "Request all unverified": everyone in the CURRENT filter who still has papers
     // missing and can be emailed. A confirm box shows the count before anything is sent.
     const { toast } = useToast();
+
+    // Health papers merged into one PDF (Robert 2026-12-14): order / farm / the filtered list.
+    const [healthBusy, setHealthBusy] = useState(false);
+    const downloadHealthPdf = async (row, scope) => {
+        const list = scope === 'show' ? filtered
+            : scope === 'farm' ? rows.filter(x => x.name === row.name)
+            : [row];
+        if (healthBusy) return;
+        setHealthBusy(true);
+        const t = toast({ title: 'Building health documents PDF…', description: `${countHealthPapers(list)} paper(s)` });
+        try {
+            const { bytes, failed } = await buildHealthDocsPdf({
+                rows: list, showName, showId, secrets: horseDocSecrets,
+                onProgress: (d, total) => t.update?.({ title: 'Building health documents PDF…', description: `${d} of ${total} papers` }),
+            });
+            const { file } = exportStamp();
+            const tag = scope === 'show' ? 'all' : String(row.name).replace(/[^\w-]+/g, '_');
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+            a.download = `${showName.replace(/[^\w-]+/g, '_')}_health_docs_${tag}_${file}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+            t.update?.({ title: 'Health documents PDF ready', description: failed ? `${failed} file(s) could not be added — see the summary page.` : 'Downloaded.' });
+        } catch (e) {
+            t.update?.({ title: 'Could not build the PDF', description: e.message, variant: 'destructive' });
+        } finally {
+            setHealthBusy(false);
+        }
+    };
     const [confirmRequestAll, setConfirmRequestAll] = useState(false);
     const [requestingAll, setRequestingAll] = useState(false);
     const requestables = useMemo(() => filtered.filter(isRequestable), [filtered]);
@@ -1511,6 +1701,12 @@ const MasterListPanel = ({
                 <Button variant="outline" size="sm" className="h-8 text-xs" onClick={exportExcel} disabled={filtered.length === 0}>
                     <Download className="h-3.5 w-3.5 mr-1.5" /> Excel
                 </Button>
+                <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => downloadHealthPdf(null, 'show')}
+                    disabled={healthBusy || countHealthPapers(filtered) === 0}
+                    title="All uploaded health papers of the bookings shown (respects the filters) in one PDF">
+                    {healthBusy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <FileText className="h-3.5 w-3.5 mr-1.5" />}
+                    Health docs PDF
+                </Button>
                 <Button variant="outline" size="sm" className="h-8 text-xs" onClick={printList} disabled={filtered.length === 0}>
                     <Printer className="h-3.5 w-3.5 mr-1.5" /> Print
                 </Button>
@@ -1564,6 +1760,10 @@ const MasterListPanel = ({
                                     r={r}
                                     isOpen={expandedIds.has(r.booking.id)}
                                     onToggleExpand={() => toggleExpanded(r.booking.id)}
+                                    showName={showName}
+                                    onHealthPdf={(scope) => downloadHealthPdf(r, scope)}
+                                    healthBusy={healthBusy}
+                                    farmOrderCount={rows.filter(x => x.name === r.name).length}
                                     supplyOrders={supplyOrdersByEmail.get(customerKey(r)) || []}
                                     groundsRequests={groundsRequests.filter(g => g.status !== 'cancelled' && requestMatchesRow(g, r.stallPlaces, r.booking?.email))}
                                     showId={showId}
