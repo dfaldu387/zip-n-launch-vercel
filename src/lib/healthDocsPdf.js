@@ -4,6 +4,7 @@
 // at the front lists who is still missing papers. Everything runs in the browser.
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { supabase } from '@/lib/supabaseClient';
+import { chunkList } from '@/lib/printBranding';
 import { HORSE_DOC_KINDS, HORSE_DOCS_BUCKET, docStoragePath } from '@/lib/horseDocs';
 
 const W = 612;
@@ -103,13 +104,25 @@ export async function buildHealthDocsPdf({ rows, showName, showId, secrets = {},
     y -= 34;
     label.drawText(safe(`Exhibitor: ${r.name}  #${r.ref}`), { x: M, y, size: 15, font });
     y -= 22;
-    label.drawText(safe(r.stallNumbers ? `Stall(s): ${r.stallNumbers}` : 'Stall(s): not assigned'), { x: M, y, size: 13, font, color: grey });
-    y -= 22;
+    // About 10 stalls per line so a big order never runs off the page.
+    const stallLines = r.stallNumbers ? chunkList(r.stallNumbers, 10) : [];
+    if (!stallLines.length) {
+      label.drawText('Stall(s): not assigned', { x: M, y, size: 13, font, color: grey });
+      y -= 22;
+    } else {
+      const indent = font.widthOfTextAtSize('Stall(s): ', 13);
+      stallLines.forEach((ln, i) => {
+        label.drawText(safe(i === 0 ? `Stall(s): ${ln}` : ln), { x: i === 0 ? M : M + indent, y, size: 13, font, color: grey });
+        y -= 18;
+      });
+      y -= 4;
+    }
     label.drawText(safe(showName), { x: M, y, size: 11, font, color: grey });
     y -= 44;
     HORSE_DOC_KINDS.forEach((k) => {
       const st = status[k.key];
-      const txt = st === 'received' ? 'Received' : st === 'failed' ? 'Could not be read' : 'MISSING';
+      const at = st === 'received' && s[k.key]?.uploadedAt ? new Date(s[k.key].uploadedAt).toLocaleString() : '';
+      const txt = st === 'received' ? (at ? `Received  (${at})` : 'Received') : st === 'failed' ? 'Could not be read' : 'MISSING';
       label.drawText(safe(`${k.label}:`), { x: M, y, size: 14, font: bold });
       label.drawText(txt, { x: M + 190, y, size: 14, font: st === 'received' ? font : bold, color: st === 'received' ? rgb(0.05, 0.45, 0.25) : red });
       y -= 26;
@@ -169,6 +182,21 @@ export async function buildHealthDocsPdf({ rows, showName, showId, secrets = {},
     });
     y -= lineH;
   }
+
+  // Brand + page numbers on every page of the merged file (Robert 2026-12-17).
+  const blue = rgb(0.145, 0.388, 0.922);
+  const all = out.getPages();
+  all.forEach((pg, i) => {
+    const w = pg.getWidth();
+    const lead = 'Powered by ';
+    const name = 'EquiPatterns.com';
+    const total = font.widthOfTextAtSize(lead, 11) + bold.widthOfTextAtSize(name, 12);
+    const x0 = (w - total) / 2;
+    pg.drawText(lead, { x: x0, y: 14, size: 11, font, color: grey });
+    pg.drawText(name, { x: x0 + font.widthOfTextAtSize(lead, 11), y: 14, size: 12, font: bold, color: blue });
+    const num = `Page ${i + 1} of ${all.length}`;
+    pg.drawText(num, { x: w - 16 - bold.widthOfTextAtSize(num, 10), y: 14, size: 10, font: bold, color: blue });
+  });
 
   const bytes = await out.save();
   return { bytes, papers: totalPapers, failed: failedCount };

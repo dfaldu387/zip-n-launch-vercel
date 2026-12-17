@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { Loader2, FileCheck2, AlertTriangle, Upload, CheckCircle2, Trash2, Plus } from 'lucide-react';
+import { Loader2, FileCheck2, Truck, AlertTriangle, Upload, CheckCircle2, Trash2, Plus } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,6 +16,9 @@ import { cn } from '@/lib/utils';
 // supabase/migrations/20261119130000_horse_docs_public_upload.sql.
 
 const MAX_BYTES = 15 * 1024 * 1024;
+
+// Trailer types offered as suggestions; the exhibitor can type anything.
+const TRAILER_TYPES = ['Bumper pull', 'Gooseneck', 'Stock trailer', 'Horse van / box truck', 'Other'];
 
 // One paper of one horse. Compact: the papers of a horse sit side by side, so a booking with
 // many horses does not need endless scrolling.
@@ -38,6 +41,14 @@ const UploadSlot = ({ kind, doc, busy, onPick }) => {
 
 const HorseDocsUploadPage = () => {
     const { token } = useParams();
+    // ?for=trailer shows only the trailer card, ?for=both shows both; no parameter is the original health-papers page.
+    const [search] = useSearchParams();
+    const forWhat = search.get('for');
+    const showHealth = forWhat !== 'trailer';
+    const showTrailer = forWhat === 'trailer' || forWhat === 'both';
+    const [trailer, setTrailer] = useState({ licensePlate: '', trailerType: '', updatedAt: null });
+    const [trailerSaving, setTrailerSaving] = useState(false);
+    const [trailerMsg, setTrailerMsg] = useState({ text: '', ok: true });
     const link = useMemo(() => parseHorseDocToken(token), [token]);
     const [view, setViewRaw] = useState(null);
     // Replies to a rename / add / remove do not repeat the show's required papers; keep the ones we had.
@@ -60,10 +71,27 @@ const HorseDocsUploadPage = () => {
             });
             if (error || !data) setLoadError('This link is not valid or is no longer active.');
             else setView(data);
+            if (!error && data && showTrailer) {
+                const t = await supabase.rpc('get_trailer_info', { p_show_id: link.showId, p_booking_id: link.bookingId, p_secret: link.secret });
+                if (t.data) setTrailer(t.data);
+            }
             setIsLoading(false);
         };
         load();
-    }, [link]);
+    }, [link, showTrailer]);
+
+    const saveTrailer = async () => {
+        if (!trailer.licensePlate.trim() && !trailer.trailerType.trim()) { setTrailerMsg({ text: 'Please type the license plate and the trailer type.', ok: false }); return; }
+        setTrailerSaving(true);
+        const { data, error } = await supabase.rpc('set_trailer_info', {
+            p_show_id: link.showId, p_booking_id: link.bookingId, p_secret: link.secret,
+            p_plate: trailer.licensePlate, p_type: trailer.trailerType,
+        });
+        setTrailerSaving(false);
+        if (error) { setTrailerMsg({ text: error.message || 'Could not save. Please try again.', ok: false }); return; }
+        setTrailer(data);
+        setTrailerMsg({ text: 'Trailer information saved. Thank you!', ok: true });
+    };
 
     const horses = view?.horses || [];
     const total = horses.length;
@@ -148,10 +176,10 @@ const HorseDocsUploadPage = () => {
 
     return (
         <div className="min-h-screen bg-muted/30 flex justify-center px-4 py-6">
-            <Helmet><title>Horse health papers — {view?.showName || 'EquiPatterns'}</title></Helmet>
+            <Helmet><title>{showHealth ? 'Horse health papers' : 'Trailer information'} — {view?.showName || 'EquiPatterns'}</title></Helmet>
             <div className="w-full max-w-xl space-y-3">
                 <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                    <FileCheck2 className="h-4 w-4" /> Horse health papers
+                    <FileCheck2 className="h-4 w-4" /> {showHealth ? 'Horse health papers' : 'Trailer information'}
                 </div>
 
                 {isLoading ? (
@@ -170,26 +198,49 @@ const HorseDocsUploadPage = () => {
                             <CardContent className="p-4 space-y-1">
                                 <p className="text-xs text-muted-foreground">{view.showName} · Booking #{view.orderRef}</p>
                                 <p className="text-xl font-bold leading-tight">{view.exhibitor}</p>
-                                <p className="text-sm text-muted-foreground">
+                                {showHealth && <p className="text-sm text-muted-foreground">
                                     {kinds.length > 0 ? (
                                         <>Please upload {listOfKinds.map((l, i) => (
                                             <React.Fragment key={l}>{i > 0 && (i === listOfKinds.length - 1 ? ' and ' : ', ')}<strong>{l}</strong></React.Fragment>
                                         ))} for each horse. A PDF or a clear photo is fine.</>
                                     ) : 'No papers are required for this show.'}
                                     {' '}Switching horses? You can change a name, add a horse or remove one below.
-                                </p>
+                                </p>}
                             </CardContent>
                         </Card>
 
-                        {total > 0 && kinds.length > 0 && (
+                        {showTrailer && (
+                            <Card>
+                                <CardContent className="p-4 space-y-3">
+                                    <p className="text-sm font-semibold flex items-center gap-1.5"><Truck className="h-4 w-4" /> Trailer information</p>
+                                    <div className="space-y-1">
+                                        <label className="text-xs text-muted-foreground" htmlFor="trailer-plate">Trailer license plate</label>
+                                        <Input id="trailer-plate" value={trailer.licensePlate} maxLength={20} placeholder="e.g., ABC-1234" className="h-11 text-base uppercase"
+                                            onChange={(e) => setTrailer((p) => ({ ...p, licensePlate: e.target.value }))} />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className="text-xs text-muted-foreground" htmlFor="trailer-type">Trailer type</label>
+                                        <Input id="trailer-type" list="trailer-types" value={trailer.trailerType} maxLength={40} placeholder="e.g., Gooseneck" className="h-11 text-base"
+                                            onChange={(e) => setTrailer((p) => ({ ...p, trailerType: e.target.value }))} />
+                                        <datalist id="trailer-types">{TRAILER_TYPES.map((t) => <option key={t} value={t} />)}</datalist>
+                                    </div>
+                                    <Button type="button" className="w-full h-11" disabled={trailerSaving} onClick={saveTrailer}>
+                                        {trailerSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : (trailer.updatedAt ? 'Update trailer information' : 'Save trailer information')}
+                                    </Button>
+                                    {trailerMsg.text && <p className={cn('text-sm text-center', trailerMsg.ok ? 'text-emerald-700' : 'text-rose-600')}>{trailerMsg.text}</p>}
+                                </CardContent>
+                            </Card>
+                        )}
+
+                        {showHealth && total > 0 && kinds.length > 0 && (
                             <p className={cn('text-sm text-center font-medium', complete === total ? 'text-emerald-700' : 'text-muted-foreground')}>
                                 {complete === total ? 'All papers received. Thank you!' : `${complete} of ${total} horse${total === 1 ? '' : 's'} complete`}
                             </p>
                         )}
 
-                        {message.text && <p className={cn('text-sm text-center', message.ok ? 'text-emerald-700' : 'text-rose-600')}>{message.text}</p>}
+                        {showHealth && message.text && <p className={cn('text-sm text-center', message.ok ? 'text-emerald-700' : 'text-rose-600')}>{message.text}</p>}
 
-                        {horses.map((h) => (
+                        {showHealth && horses.map((h) => (
                             <Card key={h.index}>
                                 <CardContent className="p-3 space-y-2">
                                     <div className="space-y-1">
@@ -237,11 +288,11 @@ const HorseDocsUploadPage = () => {
                             </Card>
                         ))}
 
-                        {total === 0 && (
+                        {showHealth && total === 0 && (
                             <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">This booking has no horses listed.</CardContent></Card>
                         )}
 
-                        {total < MAX_HORSES && (
+                        {showHealth && total < MAX_HORSES && (
                             adding ? (
                                 <Card>
                                     <CardContent className="p-4 space-y-2">

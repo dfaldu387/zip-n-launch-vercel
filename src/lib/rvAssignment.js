@@ -195,12 +195,13 @@ export function copyRvLayout(source, target) {
     const from = ensureRvSpots(source).spots;
     const spots = ensureRvSpots(target).spots.map((spot, i) => {
         const src = from[i];
-        const { type: _t, amps: _a, rotation: _r, ...rest } = spot;
+        const { type: _t, amps: _a, rotation: _r, stackOf: _so, stackDir: _sd, ...rest } = spot;
         const out = { ...rest };
         if (spot.bookingId) { if (spot.type) out.type = spot.type; }
         else if (src?.type) out.type = src.type;
         if (src?.amps) out.amps = src.amps;
         if (normalizeRvRotation(src?.rotation)) out.rotation = normalizeRvRotation(src.rotation);
+        if (src?.stackOf) { out.stackOf = String(src.stackOf).replace(source.id, target.id); out.stackDir = src.stackDir === 'beside' ? 'beside' : 'below'; }
         return out;
     });
     return {
@@ -295,38 +296,104 @@ export function unassignBookingRvSpots(rvAreas, bookingId) {
     }));
 }
 
+// ── Stacked spots (Robert 12-17: "add a box" under or beside a spot) ──
+// A stacked spot lives at the END of spots[] and points at the spot it hangs on (`stackOf` =
+// that spot's id, `stackDir` = 'below' | 'beside'). It is NOT part of the rows: rows are cut
+// from the other spots only, so every older spot keeps its place and number, and the new
+// spot simply takes the next free number (R36, R37...).
+export const rvIsStacked = (spot) => !!spot?.stackOf;
+
+export function splitRvStacks(spots = []) {
+    return { base: spots.filter(s => !s.stackOf), extras: spots.filter(s => s.stackOf) };
+}
+
+// Rows of cells: each cell is [spot, ...spots stacked on it]. A plain area gives one-spot cells.
+export function rvRowCells(spots = [], perRow = 10) {
+    const { base, extras } = splitRvStacks(spots);
+    const kids = new Map();
+    extras.forEach(e => { kids.set(e.stackOf, [...(kids.get(e.stackOf) || []), e]); });
+    const per = Math.max(1, Number(perRow) || 10);
+    const rows = [];
+    for (let i = 0; i < base.length; i += per) {
+        rows.push(base.slice(i, i + per).map(s => [s, ...(kids.get(s.id) || [])]));
+    }
+    return rows;
+}
+
+export const rvHasStacks = (spots = []) => (spots || []).some(rvIsStacked);
+
+// Put a new spot below / beside each picked spot. New spots copy the picked spot's turn and
+// (for Road / Empty / Blocked) its kind, never its booking, number or camping type.
+// Returns the new spots[], or null when none of the ids exist.
+export function addRvStackedSpots(area, spotIds, dir = 'below') {
+    const ids = new Set([].concat(spotIds));
+    const { spots } = ensureRvSpots(area);
+    const picked = spots.filter(s => ids.has(s.id));
+    if (!picked.length) return null;
+    const added = [];
+    const seen = new Set();
+    picked.forEach((s) => {
+        const rootId = s.stackOf || s.id;
+        const key = `${s.id}|${dir}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        // ensureRvSpots finds a spot's saved fields by id, so each new spot gets its positional id here.
+        const next = { id: `${area.id}::spot::${spots.length + added.length + 1}`, bookingId: null, stackOf: rootId, stackDir: dir === 'beside' ? 'beside' : 'below' };
+        if (normalizeRvRotation(s.rotation)) next.rotation = normalizeRvRotation(s.rotation);
+        if (s.type) { next.type = s.type; if (s.color) next.color = s.color; }
+        added.push(next);
+    });
+    return ensureRvSpots({ ...area, layoutCells: spots.length + added.length, spots: [...spots, ...added] }).spots;
+}
+
+// Re-key after a grid change: base spots first (in their new order), the stacked ones after,
+// each pointing at its parent's NEW id. A stacked spot whose parent was removed goes too;
+// that is refused (null) when an exhibitor is on it.
+function rekeyWithStacks(areaId, base, extras) {
+    const idOf = (i) => `${areaId}::spot::${i + 1}`;
+    const map = new Map();
+    base.forEach((s, i) => { if (s.id) map.set(s.id, idOf(i)); });
+    const kept = [];
+    for (const e of extras) {
+        if (map.has(e.stackOf)) kept.push(e);
+        else if (e.bookingId) return null;
+    }
+    const out = base.map((s, i) => ({ ...s, id: idOf(i) }));
+    kept.forEach((e, k) => out.push({ ...e, id: idOf(base.length + k), stackOf: map.get(e.stackOf) }));
+    return out;
+}
+
 // ── Grid growth (Robert 11-02: add rows / add columns; 11-09: on any of the four sides) ──
 // Every function returns { spots, perRow, roadsAfter } for the caller to save, or null when it
 // cannot be done. Spot ids are positional (`${areaId}::spot::${n}`), so after changing the grid
 // we re-key every spot by its new position — each spot keeps its own booking, type, amps,
 // colour, word and custom number. Roadways sit BETWEEN rows (index i = after row i), so they
 // move with the rows when a row is added or removed at the top.
-const rekey = (areaId, list) => list.map((s, i) => ({ ...s, id: `${areaId}::spot::${i + 1}` }));
 const perRowOf = (area) => Math.max(1, Number(area.layoutPerRow) || 10);
 const roadsOf = (area) => [...(area.layoutRoadsAfter || [])];
 
 // One more row of blank spots, at the bottom (default) or the top (everything moves down).
 export function addRvRow(area, side = 'bottom') {
-    const { spots } = ensureRvSpots(area);
+    const { base: spots, extras } = splitRvStacks(ensureRvSpots(area).spots);
     const perRow = perRowOf(area);
     const blanks = Array.from({ length: perRow }, () => ({ bookingId: null }));
     if (side === 'top') {
-        return { spots: rekey(area.id, [...blanks, ...spots]), perRow, roadsAfter: roadsOf(area).map(i => i + 1) };
+        return { spots: rekeyWithStacks(area.id, [...blanks, ...spots], extras), perRow, roadsAfter: roadsOf(area).map(i => i + 1) };
     }
-    return { spots: rekey(area.id, [...spots, ...blanks]), perRow, roadsAfter: roadsOf(area) };
+    return { spots: rekeyWithStacks(area.id, [...spots, ...blanks], extras), perRow, roadsAfter: roadsOf(area) };
 }
 
 // One more spot at the end of every row (right, default) or the start (left: everything moves
 // right). Rows are rebuilt from the current width.
 export function addRvColumn(area, side = 'right') {
-    const { spots } = ensureRvSpots(area);
+    const { base: spots, extras } = splitRvStacks(ensureRvSpots(area).spots);
     const perRow = perRowOf(area);
     const out = [];
     for (let i = 0; i < spots.length; i += perRow) {
         const row = spots.slice(i, i + perRow);
         out.push(...(side === 'left' ? [{ bookingId: null }, ...row] : [...row, { bookingId: null }]));
     }
-    return { spots: rekey(area.id, out), perRow: Math.min(40, perRow + 1), roadsAfter: roadsOf(area) };
+    return { spots: rekeyWithStacks(area.id, out, extras), perRow: Math.min(40, perRow + 1), roadsAfter: roadsOf(area) };
 }
 
 // When an area's spot count goes DOWN, drop the extra spots from the saved list — the public
@@ -345,25 +412,27 @@ export function trimRvSpots(area, count) {
 // Take the bottom row (default) or the top row off the grid. Refused (null) when an exhibitor
 // sits on one of its spots, or only one row is left.
 export function removeRvRow(area, side = 'bottom') {
-    const { spots } = ensureRvSpots(area);
+    const { base: spots, extras } = splitRvStacks(ensureRvSpots(area).spots);
     const perRow = perRowOf(area);
     if (spots.length <= perRow) return null;
     if (side === 'top') {
         if (spots.slice(0, perRow).some(s => s.bookingId)) return null;
         const roadsAfter = roadsOf(area).filter(i => i >= 1).map(i => i - 1);
-        return { spots: rekey(area.id, spots.slice(perRow)), perRow, roadsAfter };
+        const top = rekeyWithStacks(area.id, spots.slice(perRow), extras);
+        return top ? { spots: top, perRow, roadsAfter } : null;
     }
     const lastRow = spots.length % perRow || perRow;
     const kept = spots.slice(0, spots.length - lastRow);
     if (spots.slice(kept.length).some(s => s.bookingId)) return null;
     const rowsLeft = Math.ceil(kept.length / perRow);
-    return { spots: rekey(area.id, kept), perRow, roadsAfter: roadsOf(area).filter(i => i < rowsLeft - 1) };
+    const trimmed = rekeyWithStacks(area.id, kept, extras);
+    return trimmed ? { spots: trimmed, perRow, roadsAfter: roadsOf(area).filter(i => i < rowsLeft - 1) } : null;
 }
 
 // Take the last spot off every row (right, default) or the first (left). Refused (null) when
 // an exhibitor sits on one of them.
 export function removeRvColumn(area, side = 'right') {
-    const { spots } = ensureRvSpots(area);
+    const { base: spots, extras } = splitRvStacks(ensureRvSpots(area).spots);
     const perRow = perRowOf(area);
     if (perRow <= 1) return null;
     const kept = [];
@@ -377,5 +446,6 @@ export function removeRvColumn(area, side = 'right') {
             kept.push(...(row.length === perRow ? row.slice(0, perRow - 1) : row));
         }
     }
-    return { spots: rekey(area.id, kept), perRow: perRow - 1, roadsAfter: roadsOf(area) };
+    const narrowed = rekeyWithStacks(area.id, kept, extras);
+    return narrowed ? { spots: narrowed, perRow: perRow - 1, roadsAfter: roadsOf(area) } : null;
 }

@@ -68,7 +68,7 @@ const NotificationSettingsPanel = lazy(() => import('@/components/housing/Notifi
 import { AssignedChips, HorseChips } from '@/components/housing/AssignedChips';
 import { getRequestedStallCount, getAssignedStallsForBooking, assignStallToBooking, unassignBookingStalls, getLiveBookingIds, isStallHeld } from '@/lib/stallAssignment';
 import { campingTypeDeleteBlock, bookedQtyByType, campingTypeLabel, paintCampingType, getCampingTypes, areaFieldsFromTypes, campingTypeTotal, updateCampingType, duplicateCampingType, removeCampingType, newCampingType, assignedCountByType } from '@/lib/rvCampingTypes';
-import { unassignBookingRvSpots, ensureAllRvSpots, getRequestedRvCount, getAssignedRvSpotsForBooking, ensureRvSpots, setRvCustomNumber, fillRvSequence, clearRvCustomNumbers, duplicateRvNumbers, setRvSpotType, setRvSpotAmps, copyRvLayout, addRvRow, addRvColumn, removeRvRow, removeRvColumn, sellableRvSpotCount, paintRvEmpty, setRvSpotLabel, setRvSpotRotation, nextRvRotation, rvTiltStyle } from '@/lib/rvAssignment';
+import { unassignBookingRvSpots, ensureAllRvSpots, getRequestedRvCount, getAssignedRvSpotsForBooking, ensureRvSpots, setRvCustomNumber, fillRvSequence, clearRvCustomNumbers, duplicateRvNumbers, setRvSpotType, setRvSpotAmps, copyRvLayout, addRvRow, addRvColumn, removeRvRow, removeRvColumn, sellableRvSpotCount, paintRvEmpty, setRvSpotLabel, setRvSpotRotation, nextRvRotation, rvTiltStyle, rvRowCells, addRvStackedSpots } from '@/lib/rvAssignment';
 import { beddingItemsOf } from '@/lib/stallLayers';
 import { downloadInvoicePdf, computeBookingTotal } from '@/lib/invoiceGenerator';
 import { getBookingDisplayStatus, pairStallUnits, stallUnitPrice } from '@/lib/bookingPricing';
@@ -1828,7 +1828,9 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
     // A slider now (Robert 11-09): 10% to 200% (12-16), 100% = the old Normal size.
     const [rvZoom, setRvZoom] = useState(100);
     // Upright spot = 56x96px; a sideways (90°) spot is the same box turned: 96x56px (Robert 12-16).
-    const rvCellSize = (spot) => (spot?.rotation === 90 ? 'h-14 w-24' : 'h-24 w-14');
+    // An area with any turned spot is drawn with no gaps so spots can line up edge to edge (Robert 12-17).
+    const rvAreaTurned = rvSpots.some(s => s?.rotation || s?.stackOf);
+    const rvCellSize = (spot) => (spot?.rotation === 90 ? 'h-12 w-24' : 'h-24 w-12');
     // Colour-coded Empty spots, like the barn map: pick a colour, drag across spots, then type a word.
     const [rvEmptyColor, setRvEmptyColor] = useState('gray');
     const rvScrollRef = useRef(null);
@@ -1900,8 +1902,17 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
         }
         writeSpots(next);
     };
-    const rvRows = [];
-    for (let i = 0; i < rvSpots.length; i += rvPerRow) rvRows.push(rvSpots.slice(i, i + rvPerRow));
+    // Rows of cells: a cell is a spot plus any spots stacked below / beside it (Robert 12-17).
+    const rvRows = rvRowCells(rvSpots, rvPerRow);
+    // Put a new spot below / beside every picked spot. New spots take the next free numbers.
+    const addStacked = (dir) => {
+        const next = addRvStackedSpots(rvArea, [...rvSelected], dir);
+        if (!next) return;
+        onUpdate('layoutCells', next.length);
+        writeSpots(next);
+        setRvSelected(new Set());
+        toast({ title: `${rvSelected.size} spot${rvSelected.size === 1 ? '' : 's'} added ${dir}`, description: 'They took the next free numbers.' });
+    };
     const renameSpot = (spotId, value) => {
         const next = setRvCustomNumber(rvArea, spotId, value);
         if (next) onUpdate('spots', next);
@@ -2185,6 +2196,11 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
                                                 <Button key={deg} type="button" size="sm" className="h-7 text-xs" disabled={!rvSelected.size}
                                                     onClick={() => { const next = setRvSpotRotation(rvArea, [...rvSelected], deg); if (next) writeSpots(next); }}>{label}</Button>
                                             ))}
+                                            <span className="text-muted-foreground ml-2">Add a spot:</span>
+                                            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={!rvSelected.size}
+                                                title="A new spot under each picked spot" onClick={() => addStacked('below')}>Below</Button>
+                                            <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={!rvSelected.size}
+                                                title="A new spot to the right of each picked spot" onClick={() => addStacked('beside')}>Beside</Button>
                                         </div>
                                     )}
                                     {rvTool === 'power' && (
@@ -2221,8 +2237,9 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
                                       <div style={rvZoom !== 100 ? { zoom: rvZoom / 100 } : undefined} className={cn('inline-block min-w-full', rvZoom < ZOOM_TINY && 'grid-tiny')}>
                                         {rvRows.map((row, ri) => (
                                             <React.Fragment key={ri}>
-                                                <div className="flex items-start gap-1.5">
-                                                    {row.map(spot => {
+                                                <div className={cn('flex items-start', rvAreaTurned ? 'gap-0' : 'gap-1.5')}>
+                                                    {row.map(cell => {
+                                                      const renderOne = (spot) => {
                                                         const tilt = rvTiltStyle(spot);
                                                         const el = (() => {
                                                         const cellSize = rvCellSize(spot);
@@ -2389,6 +2406,17 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
                                                                     style={{ color: spot.bookingId ? '#fff' : '#0f172a' }}>{tiltLabel}</span>
                                                             </div>
                                                         );
+                                                      };
+                                                      // A cell with stacked spots: the spot and those "below" it in a column, those "beside" it to the right.
+                                                      if (cell.length === 1) return renderOne(cell[0]);
+                                                      const below = [cell[0], ...cell.slice(1).filter(x => x.stackDir !== 'beside')];
+                                                      const beside = cell.slice(1).filter(x => x.stackDir === 'beside');
+                                                      return (
+                                                          <div key={cell[0].id} className="flex items-start shrink-0">
+                                                              <div className="flex flex-col">{below.map(renderOne)}</div>
+                                                              {beside.map(renderOne)}
+                                                          </div>
+                                                      );
                                                     })}
                                                 </div>
                                                 {/* Roadway between this row and the next - click the strip to remove it. */}
@@ -5317,17 +5345,29 @@ const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUp
     // created first (saved to the show), then the edge function sends the emails from the
     // SAVED bookings. Each booking that was emailed is stamped with the date so the office
     // sees "Last requested". Returns { sent, skipped } for the caller to report.
-    const requestHorseDocs = async (bookingIds) => {
+    const requestHorseDocs = async (bookingIds, kind = 'health') => {
         const ids = [...new Set((bookingIds || []).filter(Boolean))];
         if (ids.length === 0) return { sent: [], skipped: [] };
         await onSaveHorseDocSecrets(ids);
         const { data, error } = await invokeAsUser('send-horse-doc-request', {
-            projectId, bookingIds: ids, origin: window.location.origin,
+            projectId, bookingIds: ids, origin: window.location.origin, kind,
         });
         if (error || !data?.success) throw new Error(data?.error || error?.message || 'Could not send the emails.');
         const stamp = new Date().toISOString();
+        // The request time and its Activity Log line are saved together, right away
+        // (Robert 2026-12-17: every request goes into the log).
         for (const s of data.sent || []) {
-            await updateBooking(s.bookingId, 'horseDocsRequestedAt', stamp);
+            const current = bookings.find(b => b.id === s.bookingId);
+            // What the email really asked for (an older deployed function does not say: then it was health papers).
+            const asked = s.asked || { health: kind !== 'trailer', trailer: kind !== 'health' };
+            const what = asked.health && asked.trailer ? 'Health documents and trailer information' : asked.trailer ? 'Trailer information' : 'Health documents';
+            const patch = {
+                ...(asked.health ? { horseDocsRequestedAt: stamp } : {}),
+                ...(asked.trailer ? { trailerInfoRequestedAt: stamp } : {}),
+                activityLog: [...(current?.activityLog || []), { at: stamp, message: `${what} requested by email` }],
+            };
+            setBookings(prev => prev.map(b => b.id === s.bookingId ? { ...b, ...patch } : b));
+            if (onUpdateBookingFields) await onUpdateBookingFields(s.bookingId, patch);
         }
         return { sent: data.sent || [], skipped: data.skipped || [] };
     };

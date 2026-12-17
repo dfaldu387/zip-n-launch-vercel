@@ -15,6 +15,8 @@ export const SERVER_OWNED_BOOKING_FIELDS = [
     'fulfillmentStatus', 'stageTimestamps', 'fulfilledAt', 'itemStatuses',
     'paymentStatus', 'paidAmount', 'paidAt',
     'checkNumber', 'checkAmount', 'checkRecordedAt',
+    // Trailer plate / type typed by the exhibitor on their link (saved by a database function).
+    'trailerInfo',
 ];
 
 // Merge this page's local bookings into the latest saved list.

@@ -24,12 +24,14 @@ export function extractRvLayout(area) {
             label: t.label || '', count: Number(t.count) || 0, hookupType: t.hookupType || 'full',
             powerType: t.powerType || '50amp', notes: t.notes || '', color: t.color || CAMPING_TYPE_COLORS[0],
         })),
-        cells: spots.map(s => ({
+        cells: spots.map((s, _i, all) => ({
             ...(SPOT_TYPES.has(s.type) ? { type: s.type } : {}),
             ...(s.customNumber ? { customNumber: String(s.customNumber) } : {}),
             ...(idx.has(s.campingTypeId) && !s.type ? { typeIndex: idx.get(s.campingTypeId) } : {}),
             ...(s.amps ? { amps: String(s.amps) } : {}),
             ...(normalizeRvRotation(s.rotation) ? { rotation: normalizeRvRotation(s.rotation) } : {}),
+            // A spot stacked under / beside another keeps which spot (by position) and which way.
+            ...(s.stackOf && all.findIndex(x => x.id === s.stackOf) >= 0 ? { stackOfIndex: all.findIndex(x => x.id === s.stackOf), stackDir: s.stackDir === 'beside' ? 'beside' : 'below' } : {}),
         })),
     };
 }
@@ -67,6 +69,7 @@ export function applyRvLayout(area, layout, makeId) {
         ...(!c.type && types[c.typeIndex] ? { campingTypeId: types[c.typeIndex].id } : {}),
         ...(c.amps ? { amps: String(c.amps) } : {}),
         ...(normalizeRvRotation(c.rotation) ? { rotation: normalizeRvRotation(c.rotation) } : {}),
+        ...(Number.isInteger(c.stackOfIndex) && c.stackOfIndex >= 0 && c.stackOfIndex < layout.cells.length ? { stackOf: `${area.id}::spot::${c.stackOfIndex + 1}`, stackDir: c.stackDir === 'beside' ? 'beside' : 'below' } : {}),
     }));
     const patch = {
         campingTypes: types,

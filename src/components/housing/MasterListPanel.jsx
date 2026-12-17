@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { PRINT_BRAND_CSS, wrapPrintBody, chunkList } from '@/lib/printBranding';
 import {
     DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -25,7 +26,7 @@ import { getSupplyStage, getSupplyLastUpdate, getItemStatus, SUPPLY_STAGES } fro
 import { getHorseSlots, healthStatus, describeRequestResult, isRequestable, getRequiredKinds } from '@/lib/horseDocs';
 import { useToast } from '@/components/ui/use-toast';
 import { requestMatchesRow, statusLabel as groundsStatusLabel } from '@/lib/maintenanceRequests';
-import { HorseHealthDocs, HealthBadge } from '@/components/housing/HorseHealthDocs';
+import { HorseHealthDocs, HealthBadge, TrailerInfo } from '@/components/housing/HorseHealthDocs';
 import { buildHealthDocsPdf, countHealthPapers } from '@/lib/healthDocsPdf';
 
 const fmtMoney = (n) => `$${(Number(n) || 0).toFixed(2)}`;
@@ -211,6 +212,8 @@ const buildRow = (booking, barns, extraStallFees, rvWithSpots, docKinds) => {
         health,
         healthSort: health.sort,
         docsRequestedAt: booking.horseDocsRequestedAt || '',
+        trailer: booking.trailerInfo || null,
+        trailerRequestedAt: booking.trailerInfoRequestedAt || '',
         // Robert: booking status is separate from payment — a paid booking
         // that hasn't been confirmed yet still reads Pending.
         status: booking.status || 'pending',
@@ -418,7 +421,7 @@ const printOrderPdf = ({ r, showName, docKinds, includeLog, logEntries, balanceD
     const horsesHtml = r.horseSlots.length
         ? `<table class="grid"><thead><tr><th>#</th><th>Horse</th>${kinds.map(k => `<th>${e(k.label)}</th>`).join('')}</tr></thead><tbody>${
             r.horseSlots.map((s, i) => `<tr><td>${i + 1}</td><td>${e(s.name || '—')}</td>${
-                kinds.map(k => `<td>${s[k.key] ? 'Received' : '<span class="bad">Missing</span>'}</td>`).join('')}</tr>`).join('')
+                kinds.map(k => `<td>${s[k.key] ? `Received${s[k.key].uploadedAt ? `<br><span class="muted">${e(fmtDateTime(s[k.key].uploadedAt))}</span>` : ''}` : '<span class="bad">Missing</span>'}</td>`).join('')}</tr>`).join('')
         }</tbody></table>`
         : '<p class="muted">No horses listed</p>';
     const suppliesHtml = r.supplies.length
@@ -429,7 +432,7 @@ const printOrderPdf = ({ r, showName, docKinds, includeLog, logEntries, balanceD
         : '';
     const logHtml = includeLog
         ? `<h2>Activity Log</h2>${logEntries.length
-            ? `<table class="grid"><tbody>${logEntries.map(x => `<tr><td class="nw">${e(fmtDateTime(x.at))}</td><td>${e(x.message)}</td></tr>`).join('')}</tbody></table>`
+            ? `<table class="grid log"><tbody>${logEntries.map(x => `<tr><td class="nw">${e(fmtDateTime(x.at))}</td><td>${e(x.message)}</td></tr>`).join('')}</tbody></table>`
             : '<p class="muted">No activity recorded</p>'}`
         : '';
     const html = `<!doctype html><html><head><title>${e(showName)} — ${e(r.name)} #${e(r.ref)}</title>
@@ -452,7 +455,11 @@ const printOrderPdf = ({ r, showName, docKinds, includeLog, logEntries, balanceD
             td.nw{white-space:nowrap;width:1%}
             ul{margin:2px 0;padding-left:18px}
             section{break-inside:avoid}
+            table.log{font-size:10.5px}
+            table.log td{padding:2px 6px}
+            ${PRINT_BRAND_CSS}
         </style></head><body>
+        ${wrapPrintBody(`
         <p class="sub">${e(showName)} — Order details</p>
         <h1>${e(r.name)} <span class="muted">#${e(r.ref)}</span></h1>
         <p class="sub">Generated ${e(human)}</p>
@@ -472,15 +479,17 @@ const printOrderPdf = ({ r, showName, docKinds, includeLog, logEntries, balanceD
         </div>
         <div class="cols">
             <section><h2>Stalls (${r.assignedCount}${r.stalls ? ` of ${r.stalls}` : ''})</h2>
-                <p>${r.stallNumbers ? e(r.stallNumbers) : '<span class="muted">Unassigned</span>'}</p></section>
+                <p>${r.stallNumbers ? chunkList(r.stallNumbers).map(e).join('<br>') : '<span class="muted">Unassigned</span>'}</p></section>
             <section><h2>RV${r.rv > 0 ? ` (${r.rvAssignedCount} of ${r.rv})` : ''}</h2>
-                <p>${r.rv > 0 ? (r.rvSpotNumbers ? e(r.rvSpotNumbers) : '<span class="muted">Unassigned</span>') : '<span class="muted">No RV booked</span>'}</p></section>
+                <p>${r.rv > 0 ? (r.rvSpotNumbers ? chunkList(r.rvSpotNumbers).map(e).join('<br>') : '<span class="muted">Unassigned</span>') : '<span class="muted">No RV booked</span>'}</p></section>
         </div>
+        ${r.trailer && (r.trailer.licensePlate || r.trailer.trailerType) ? `<section><h2>Trailer</h2><p>${e([r.trailer.licensePlate && `Plate ${r.trailer.licensePlate}`, r.trailer.trailerType].filter(Boolean).join(' · '))}${r.trailer.updatedAt ? ` <span class="muted">(received ${e(fmtDateTime(r.trailer.updatedAt))})</span>` : ''}</p></section>` : ''}
         ${stayLinesHtml ? `<section><h2>Booked Stalls &amp; RV — Nights</h2>${stayLinesHtml}</section>` : ''}
         <section><h2>Supplies</h2>${suppliesHtml}</section>
         <section><h2>Horses (${r.horses}) &amp; Health Documents</h2>${horsesHtml}</section>
         <section><h2>Notes</h2><p style="white-space:pre-wrap">${r.booking.notes ? e(r.booking.notes) : '<span class="muted">No notes</span>'}</p></section>
         ${logHtml}
+        `)}
         </body></html>`;
     const w = window.open('', '_blank');
     if (!w) return;
@@ -810,7 +819,17 @@ const MasterListRow = ({
                                         canEmail={!!r.email}
                                         requestedAt={r.docsRequestedAt}
                                         onChange={(next) => onUpdateField?.(booking.id, 'horseDocs', next)}
+                                        onLog={(msg) => onLogActivity?.(booking.id, msg)}
                                         onEditHorses={onUpdateFields ? (patch, msg) => onUpdateFields(booking.id, { ...patch, _activityMessage: msg }) : null}
+                                    />
+                                    <TrailerInfo
+                                        trailer={r.trailer}
+                                        requestedAt={r.trailerRequestedAt}
+                                        canEmail={!!r.email}
+                                        hasHealthMissing={r.health.state === 'missing' || r.health.state === 'partial'}
+                                        onRequest={onRequestHorseDocs ? (kind) => onRequestHorseDocs([booking.id], kind) : null}
+                                        onSave={(info) => onUpdateField?.(booking.id, 'trailerInfo', info)}
+                                        onLog={(msg) => onLogActivity?.(booking.id, msg)}
                                     />
                                 </div>
 
@@ -1556,7 +1575,9 @@ const MasterListPanel = ({
                 .muted{color:#666;font-size:11px;margin-top:2px}
                 tbody tr:nth-child(even){background:#fafafa}
                 @media print{body{padding:0}tbody tr{page-break-inside:avoid}}
+                ${PRINT_BRAND_CSS}
             </style></head><body>
+            ${wrapPrintBody(`
             <h1>${esc(showName)} — Stalls, RV &amp; Supplies Worklist</h1>
             <p class="sub">Generated ${esc(human)}</p>
             <p class="sub">${filtered.length} bookings · ${totals.stalls} stalls · ${totals.rv} RV · ${totals.supplies} supplies · ${totals.horses} horses · ${esc(fmtMoney(totals.amount))} total</p>
@@ -1564,6 +1585,7 @@ const MasterListPanel = ({
                 <th>✔</th><th>Exhibitor / Contact</th><th class="c">Stalls</th><th class="c">RV</th>
                 <th>Supplies</th><th>Horses</th><th>Status</th><th class="c">Amount</th>
             </tr></thead><tbody>${rowsHtml}</tbody></table>
+            `)}
             </body></html>`;
         const w = window.open('', '_blank');
         if (!w) return;

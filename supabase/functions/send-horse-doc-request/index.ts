@@ -4,7 +4,9 @@
 // Deploy by pasting this ONE file into the Supabase dashboard (Edge Functions ->
 // Create function -> name: send-horse-doc-request). No imports from _shared.
 //
-// Body: { projectId, bookingIds: string[], origin }
+// Body: { projectId, bookingIds: string[], origin, kind?: 'health' | 'trailer' | 'both' }
+// kind defaults to 'health' (the original behaviour). 'trailer' asks only for the trailer's
+// license plate and type; 'both' puts both requests in ONE email (Robert 2026-12-17).
 //
 // * The caller must be signed in AND able to manage the show (can_manage_show), the
 //   same rule as send-booking-confirmed-email.
@@ -79,26 +81,40 @@ const requiredKindsOf = (data: any) => {
   return REQUIRED_KINDS.filter((k) => (typeof r?.[k.key] === "boolean" ? r[k.key] : k.def));
 };
 
-const emailHtml = (opts: { name: string; showName: string; link: string; lines: string[]; kinds: string[] }) => `
+const emailHtml = (opts: { name: string; showName: string; link: string; lines: string[]; kinds: string[]; trailer: boolean }) => {
+  const healthPart = opts.lines.length > 0
+    ? `<p>To keep check-in quick at <strong>${escapeHtml(opts.showName)}</strong>, please upload
+          ${opts.kinds.map((l, i) => `${i > 0 ? (i === opts.kinds.length - 1 ? " and " : ", ") : ""}<strong>${escapeHtml(l)}</strong>`).join("")} for each horse you are bringing.</p>
+        <div style="background:#f9fafb;border-radius:6px;padding:14px;margin:18px 0;font-size:14px;">
+          <div style="font-size:11px;color:#6b7280;text-transform:uppercase;font-weight:bold;margin-bottom:6px;">Still needed</div>
+          ${opts.lines.map((l) => `<div style="padding:2px 0;">${escapeHtml(l)}</div>`).join("")}
+        </div>`
+    : "";
+  const trailerPart = opts.trailer
+    ? `<p>${opts.lines.length > 0 ? "We also need" : `For <strong>${escapeHtml(opts.showName)}</strong>, please send us`} your <strong>trailer's license plate</strong> and <strong>trailer type</strong>.</p>`
+    : "";
+  const title = opts.lines.length > 0 && opts.trailer ? "Health Papers and Trailer Information Needed"
+    : opts.trailer ? "Trailer Information Needed" : "Horse Health Papers Needed";
+  const button = opts.lines.length > 0 && opts.trailer ? "Open Your Link" : opts.trailer ? "Enter Trailer Information" : "Upload Health Papers";
+  const footnote = opts.trailer && opts.lines.length === 0
+    ? "It only takes a minute and works on your phone. No account is needed. This link is private to your booking."
+    : "You can type each horse's name and upload a PDF or a clear photo from your phone." + (opts.trailer ? " Trailer details are typed on the same page." : "") + " No account is needed. This link is private to your booking.";
+  return `
 <!DOCTYPE html>
 <html>
   <body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,sans-serif;color:#333;">
     <div style="max-width:600px;margin:0 auto;padding:20px;">
       <div style="background:#2563eb;color:white;padding:28px;text-align:center;border-radius:8px 8px 0 0;">
-        <h1 style="margin:0;font-size:22px;">Horse Health Papers Needed</h1>
+        <h1 style="margin:0;font-size:22px;">${title}</h1>
       </div>
       <div style="background:#ffffff;padding:28px;border:1px solid #e5e7eb;">
         <p>Hi <strong>${escapeHtml(opts.name)}</strong>,</p>
-        <p>To keep check-in quick at <strong>${escapeHtml(opts.showName)}</strong>, please upload
-          ${opts.kinds.map((l, i) => `${i > 0 ? (i === opts.kinds.length - 1 ? " and " : ", ") : ""}<strong>${escapeHtml(l)}</strong>`).join("")} for each horse you are bringing.</p>
-        <div style="background:#f9fafb;border-radius:6px;padding:14px;margin:18px 0;font-size:14px;">
-          <div style="font-size:11px;color:#6b7280;text-transform:uppercase;font-weight:bold;margin-bottom:6px;">Still needed</div>
-          ${opts.lines.map((l) => `<div style="padding:2px 0;">${escapeHtml(l)}</div>`).join("")}
-        </div>
+        ${healthPart}
+        ${trailerPart}
         <p style="text-align:center;margin:26px 0;">
-          <a href="${escapeHtml(opts.link)}" style="background:#2563eb;color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:6px;font-weight:bold;display:inline-block;">Upload Health Papers</a>
+          <a href="${escapeHtml(opts.link)}" style="background:#2563eb;color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:6px;font-weight:bold;display:inline-block;">${button}</a>
         </p>
-        <p style="font-size:13px;color:#6b7280;">You can type each horse's name and upload a PDF or a clear photo from your phone. No account is needed. This link is private to your booking.</p>
+        <p style="font-size:13px;color:#6b7280;">${footnote}</p>
       </div>
       <div style="background:#374151;color:#9ca3af;padding:18px;text-align:center;border-radius:0 0 8px 8px;font-size:12px;">
         <p style="margin:0;">This is an automated message from EquiPatterns.</p>
@@ -107,6 +123,7 @@ const emailHtml = (opts: { name: string; showName: string; link: string; lines: 
     </div>
   </body>
 </html>`;
+};
 
 const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -114,7 +131,10 @@ const handler = async (req: Request): Promise<Response> => {
   try {
     if (!POSTMARK_API_TOKEN) return json({ error: "Email service not configured" }, 500);
 
-    const { projectId, bookingIds, origin } = await req.json();
+    const { projectId, bookingIds, origin, kind: kindIn } = await req.json();
+    const kind: "health" | "trailer" | "both" = kindIn === "trailer" || kindIn === "both" ? kindIn : "health";
+    const wantHealth = kind !== "trailer";
+    const wantTrailer = kind !== "health";
     if (!projectId || !Array.isArray(bookingIds) || bookingIds.length === 0 || !origin) {
       return json({ error: "Missing request data." }, 400);
     }
@@ -160,21 +180,28 @@ const handler = async (req: Request): Promise<Response> => {
       const to = String(booking.email || "").trim();
       if (!to) { skipped.push({ bookingId, reason: "no_email" }); continue; }
 
-      const slots = slotsOf(booking);
-      if (slots.length === 0) { skipped.push({ bookingId, reason: "no_horses" }); continue; }
-
-      if (kinds.length === 0) { skipped.push({ bookingId, reason: "complete" }); continue; }
+      // Health papers still missing (only when this request asks for them).
       const missing: string[] = [];
-      for (const s of slots) {
-        const parts = kinds.filter((k) => !(s as any)[k.key]).map((k) => k.label);
-        if (parts.length) missing.push(`${s.name}: ${parts.join(" and ")}`);
+      if (wantHealth) {
+        const slots = slotsOf(booking);
+        if (kind === "health" && slots.length === 0) { skipped.push({ bookingId, reason: "no_horses" }); continue; }
+        if (kinds.length > 0) {
+          for (const s of slots) {
+            const parts = kinds.filter((k) => !(s as any)[k.key]).map((k) => k.label);
+            if (parts.length) missing.push(`${s.name}: ${parts.join(" and ")}`);
+          }
+        }
       }
-      if (missing.length === 0) { skipped.push({ bookingId, reason: "complete" }); continue; }
+      // Trailer information still missing (only when this request asks for it).
+      const ti = booking.trailerInfo || {};
+      const needTrailer = wantTrailer && !(String(ti.licensePlate || "").trim() && String(ti.trailerType || "").trim());
+      if (missing.length === 0 && !needTrailer) { skipped.push({ bookingId, reason: "complete" }); continue; }
 
       const secret = String(secrets[bookingId] || "");
       if (!secret) { skipped.push({ bookingId, reason: "no_link" }); continue; }
 
-      const link = `${origin}/horse-docs/${makeToken(project.id, bookingId, secret)}`;
+      const forParam = needTrailer && missing.length === 0 ? "?for=trailer" : needTrailer ? "?for=both" : "";
+      const link = `${origin}/horse-docs/${makeToken(project.id, bookingId, secret)}${forParam}`;
       const trainer = String(booking.trainerEmail || "").trim();
 
       const response = await fetch("https://api.postmarkapp.com/email", {
@@ -188,13 +215,14 @@ const handler = async (req: Request): Promise<Response> => {
           From: "EquiPatterns <Info@equipatterns.com>",
           To: to,
           ...(trainer && trainer.toLowerCase() !== to.toLowerCase() ? { Cc: trainer } : {}),
-          Subject: `Horse health papers needed - ${project.project_name || "your show"}`,
+          Subject: `${missing.length > 0 && needTrailer ? "Health papers and trailer information needed" : needTrailer ? "Trailer information needed" : "Horse health papers needed"} - ${project.project_name || "your show"}`,
           HtmlBody: emailHtml({
             name: booking.exhibitorName || "there",
             showName: project.project_name || "the show",
             link,
             lines: missing,
             kinds: kinds.map((k) => k.label),
+            trailer: needTrailer,
           }),
           MessageStream: "outbound",
         }),
@@ -205,7 +233,7 @@ const handler = async (req: Request): Promise<Response> => {
         skipped.push({ bookingId, reason: "send_failed" });
         continue;
       }
-      sent.push({ bookingId, to });
+      sent.push({ bookingId, to, asked: { health: missing.length > 0, trailer: needTrailer } } as any);
     }
 
     return json({ success: true, sent, skipped });

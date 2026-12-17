@@ -2,6 +2,7 @@
 // and filter through reports specific to the barn, specific to the product."
 // Same window.open + auto-print pattern as loadSheetPrint.js; the browser's print
 // dialog also offers "Save as PDF".
+import { PRINT_BRAND_CSS, wrapPrintBody } from '@/lib/printBranding';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]
@@ -41,13 +42,16 @@ export function printSupplyBarnReport({ showName = 'Show', rows = [], barnLabel 
         th.num,td.num{text-align:right;}
         tr.total td{font-weight:700;border-top:2px solid #ccc;border-bottom:none;}
         @media print{ body{padding:0} }
+        ${PRINT_BRAND_CSS}
     </style></head><body>
+    ${wrapPrintBody(`
         <h1>Supplies by Barn — ${esc(showName)}</h1>
         <p class="meta">Generated ${esc(new Date().toLocaleString())} &middot; ${esc(barnLabel)} &middot; ${esc(itemLabel)}</p>
         <table>
             <thead><tr><th>Barn</th><th>Item</th><th class="num">Sold</th><th class="num">Delivered</th><th class="num">To Deliver</th><th>Unit</th><th class="num">Revenue</th></tr></thead>
             <tbody>${body || '<tr><td colspan="7">No supply orders match this filter.</td></tr>'}${totalRow}</tbody>
         </table>
+    `)}
         <script>window.onload=function(){window.focus();window.print();}<\/script>
     </body></html>`;
 

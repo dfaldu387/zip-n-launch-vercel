@@ -3,6 +3,7 @@
 // supply." Mirrors the window.open + autoPrint pattern in stallingChartPrint.js.
 import QRCode from 'qrcode';
 import { buildDeliveryUrl, buildSheetUrl } from '@/lib/deliveryLink';
+import { PRINT_BRAND_CSS, wrapPrintBody } from '@/lib/printBranding';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]
@@ -84,8 +85,10 @@ function buildLoadSheetHtml({ showName = 'Show', sheetQr = '', sheetUrl = '', by
         .line .where{color:#444;margin-top:2px;}
         .line .what{margin-top:2px;font-weight:600;}
         @media print{ body{padding:0} }
+        ${PRINT_BRAND_CSS}
     </style>
     </head><body>
+    ${wrapPrintBody(`
         ${sheetQr ? `<div class="sheetqr"><a href="${esc(sheetUrl)}" target="_blank" rel="noopener"><img src="${sheetQr}" alt="Scan to open the delivery list" /></a><div><strong>Delivery list for the whole show</strong><br>Scan to see every order and tap Delivered. Each order below also has its own QR.</div></div>` : ''}
         <h1>Load Sheet — ${esc(showName)}</h1>
         <p class="meta">Generated ${esc(generatedAt)} &middot; ${orderCount} order${plural(orderCount)} with supplies to load${filterNote}</p>
@@ -97,7 +100,7 @@ function buildLoadSheetHtml({ showName = 'Show', sheetQr = '', sheetUrl = '', by
         ${barnBlocks || '<p class="meta">No barn/location on these orders.</p>'}
 
         ${lineBlocks ? `<h2>Deliveries</h2>${lineBlocks}` : ''}
-
+    `)}
         <script>window.onload=function(){window.focus();window.print();}<\/script>
     </body></html>`;
 }

@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { gridCols, computeGridLabels, labelValue, cellAppearance } from '@/lib/barnGrid';
-import { rvSpotsHaveRotation, normalizeRvRotation, rvTiltStyle, rvTiltDeg } from '@/lib/rvAssignment';
+import { rvSpotsHaveRotation, normalizeRvRotation, rvTiltStyle, rvTiltDeg, rvRowCells, rvHasStacks } from '@/lib/rvAssignment';
 
 // Read-only public stalling / RV chart — a simplified, wayfinding-focused view of
 // the same grid the organizer builds in Assign Stalls. What each box shows (and
@@ -36,13 +36,15 @@ const countMatches = (units, q) => (units || []).filter(u => unitMatches(u, q)).
 const UnitGrid = ({ name, units, layoutCols, stallCount, rowLabels, colLabels, colorByGroup, roadsAfter = [], Icon = Home, query = '', wholeMatch = false, open = true, onToggle, zoom = 100, countText = '' }) => {
     const searching = !!query && !wholeMatch;
     const cols = gridCols({ layoutCols, stallCount });
-    const rowCount = Math.ceil(units.length / cols);
+    // A spot stacked below / beside another is not part of the rows (see rvAssignment.js).
+    const free = rvSpotsHaveRotation(units) || rvHasStacks(units);
+    const cellRows = free ? rvRowCells(units, cols) : null;
+    const rowCount = free ? cellRows.length : Math.ceil(units.length / cols);
     const { rowLabels: defRows, colLabels: defCols } = computeGridLabels(units, cols);
     // An RV area with a turned spot is drawn as free rows, like the organizer's editor: upright
-    // 56x96, sideways 96x56. Column labels are left out there (the columns no longer line up).
+    // 48x96 (one wide, two long), sideways 96x48, no gaps. Column labels are left out there (the columns no longer line up).
     // Areas with no turned spot keep the fixed grid below, unchanged.
-    const free = rvSpotsHaveRotation(units);
-    const freeBox = (u) => (normalizeRvRotation(u.rotation) === 90 ? 'h-14 w-24 shrink-0' : 'h-24 w-14 shrink-0');
+    const freeBox = (u) => (normalizeRvRotation(u.rotation) === 90 ? 'h-12 w-24 shrink-0' : 'h-24 w-12 shrink-0');
 
     // One box of the chart. `box` is its size classes: the fixed grid uses 'h-14 w-full'; a
     // free-row chart (an area with rotated spots) gives each spot its own width and height.
@@ -117,17 +119,28 @@ const UnitGrid = ({ name, units, layoutCols, stallCount, rowLabels, colLabels, c
             {open && <CardContent>
                 {free ? (
                 <div className="overflow-x-auto">
-                    <div className="inline-flex flex-col gap-1" style={zoom !== 100 ? { zoom: zoom / 100 } : undefined}>
+                    <div className="inline-flex flex-col gap-0" style={zoom !== 100 ? { zoom: zoom / 100 } : undefined}>
                         {Array.from({ length: rowCount }, (_, ri) => (
                             <React.Fragment key={ri}>
-                                <div className="flex items-start gap-1">
+                                <div className="flex items-start gap-0">
                                     <div className="w-7 shrink-0 flex items-center justify-center self-center text-[11px] font-semibold text-muted-foreground font-mono">
                                         {labelValue(rowLabels, defRows, ri)}
                                     </div>
-                                    {units.slice(ri * cols, ri * cols + cols).map((unit, ci) => {
-                                        const cell = renderCell(unit, ci, freeBox(unit), rvTiltDeg(unit));
-                                        const tilt = rvTiltStyle(unit);
-                                        return tilt ? <div key={ci} className="shrink-0" style={tilt}>{cell}</div> : cell;
+                                    {cellRows[ri].map((group) => {
+                                        const one = (unit) => {
+                                            const cell = renderCell(unit, unit.id, freeBox(unit), rvTiltDeg(unit));
+                                            const tilt = rvTiltStyle(unit);
+                                            return tilt ? <div key={unit.id} className="shrink-0" style={tilt}>{cell}</div> : cell;
+                                        };
+                                        if (group.length === 1) return one(group[0]);
+                                        const below = [group[0], ...group.slice(1).filter(x => x.stackDir !== 'beside')];
+                                        const beside = group.slice(1).filter(x => x.stackDir === 'beside');
+                                        return (
+                                            <div key={group[0].id} className="flex items-start shrink-0">
+                                                <div className="flex flex-col">{below.map(one)}</div>
+                                                {beside.map(one)}
+                                            </div>
+                                        );
                                     })}
                                 </div>
                                 {ri < rowCount - 1 && roadsAfter.includes(ri) && (

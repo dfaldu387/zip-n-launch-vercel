@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { FileText, Download, Upload, Loader2, Trash2, Link2, Mail, Pencil, Plus, X } from 'lucide-react';
+import { FileText, Download, Upload, Loader2, Trash2, Link2, Mail, Pencil, Plus, X, Truck, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -31,7 +31,12 @@ export const HealthBadge = ({ health }) => {
 };
 
 // One paper of one horse: View + Download when it is there, Upload when it is not.
-const DocCell = ({ slot, kind, showId, bookingId, secret, horseDocs, slotCount, onChange, readOnly }) => {
+// "Dec 16, 3:42 PM" — when a paper was received.
+export const fmtReceived = (iso) => {
+    try { return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; }
+};
+
+const DocCell = ({ slot, kind, showId, bookingId, secret, horseDocs, slotCount, onChange, onLog, readOnly }) => {
     const { toast } = useToast();
     const inputRef = useRef(null);
     const [busy, setBusy] = useState(false);
@@ -89,6 +94,7 @@ const DocCell = ({ slot, kind, showId, bookingId, secret, horseDocs, slotCount, 
             const { error } = await supabase.storage.from(HORSE_DOCS_BUCKET).upload(path, file, { contentType: file.type || undefined });
             if (error) throw error;
             onChange(withHorseDoc(horseDocs, slot.index, kind.key, { path, name: file.name, uploadedAt: new Date().toISOString() }, slotCount));
+            onLog?.(`${kind.label} ${doc ? 'replaced' : 'uploaded'} for ${slot.name || `Horse ${slot.index + 1}`} (by office)`);
             // A replaced file is removed so old papers do not pile up in storage.
             if (storagePath) await supabase.storage.from(HORSE_DOCS_BUCKET).remove([storagePath]);
         } catch (e) {
@@ -103,6 +109,7 @@ const DocCell = ({ slot, kind, showId, bookingId, secret, horseDocs, slotCount, 
         setBusy(true);
         try {
             onChange(withHorseDoc(horseDocs, slot.index, kind.key, null, slotCount));
+            onLog?.(`${kind.label} removed for ${slot.name || `Horse ${slot.index + 1}`}`);
             if (storagePath) await supabase.storage.from(HORSE_DOCS_BUCKET).remove([storagePath]);
         } catch (e) {
             toast({ title: 'Could not remove the file', description: e.message, variant: 'destructive' });
@@ -112,7 +119,8 @@ const DocCell = ({ slot, kind, showId, bookingId, secret, horseDocs, slotCount, 
     };
 
     return (
-        <div className="flex items-center gap-0.5 min-h-[24px]">
+        <div className="flex flex-col justify-center min-h-[24px]">
+        <div className="flex items-center gap-0.5">
             <input ref={inputRef} type="file" accept="application/pdf,image/*" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
             {busy ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : doc ? (
                 <>
@@ -139,6 +147,12 @@ const DocCell = ({ slot, kind, showId, bookingId, secret, horseDocs, slotCount, 
                 </Button>
             )}
         </div>
+        {doc?.uploadedAt && !busy && (
+            <span className="text-[9px] leading-tight text-muted-foreground whitespace-nowrap" title={`Received ${new Date(doc.uploadedAt).toLocaleString()}`}>
+                {fmtReceived(doc.uploadedAt)}
+            </span>
+        )}
+        </div>
     );
 };
 
@@ -150,7 +164,87 @@ const fmtRequested = (iso) => {
     try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); } catch { return ''; }
 };
 
-export const HorseHealthDocs = ({ slots, showId, bookingId, secret, onEnsureSecret, onRequest, canEmail, requestedAt, horseDocs, onChange, onEditHorses, readOnly, kinds = getRequiredKinds() }) => {
+/**
+ * Trailer information (Robert 2026-12-17): its own request, separate from the health papers.
+ * Shows the plate and type (typed by the exhibitor on their link, or by the office here),
+ * when it was received and last requested, and the buttons to email the request.
+ */
+export const TrailerInfo = ({ trailer, requestedAt, onRequest, onSave, canEmail, readOnly, hasHealthMissing, onLog }) => {
+    const { toast } = useToast();
+    const [editing, setEditing] = useState(false);
+    const [plate, setPlate] = useState('');
+    const [type, setType] = useState('');
+    const [busy, setBusy] = useState('');
+    const have = !!(trailer?.licensePlate || trailer?.trailerType);
+    const complete = !!(trailer?.licensePlate && trailer?.trailerType);
+
+    const startEdit = () => { setPlate(trailer?.licensePlate || ''); setType(trailer?.trailerType || ''); setEditing(true); };
+    const save = () => {
+        const info = { licensePlate: plate.trim().slice(0, 20), trailerType: type.trim().slice(0, 40), updatedAt: new Date().toISOString() };
+        setEditing(false);
+        if (!info.licensePlate && !info.trailerType) return;
+        onSave?.(info);
+        onLog?.(`Trailer information entered by office: plate ${info.licensePlate || '-'}, type ${info.trailerType || '-'}`);
+    };
+    const send = async (kind) => {
+        setBusy(kind);
+        try {
+            const result = await onRequest(kind);
+            const sentOne = (result?.sent || []).length > 0;
+            toast({ title: sentOne ? 'Request sent' : 'Nothing was sent', description: describeRequestResult(result), variant: sentOne ? undefined : 'destructive' });
+        } catch (e) {
+            toast({ title: 'Could not send the request', description: e.message, variant: 'destructive' });
+        } finally { setBusy(''); }
+    };
+
+    return (
+        <div className="space-y-1.5 border-t pt-2 mt-1">
+            <p className="font-semibold text-foreground flex items-center gap-1.5"><Truck className="h-3.5 w-3.5" /> Trailer information</p>
+            {editing ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <Input autoFocus value={plate} maxLength={20} placeholder="License plate" className="h-7 text-[11px] px-2 w-[120px] uppercase" onChange={(e) => setPlate(e.target.value)} />
+                    <Input value={type} maxLength={40} placeholder="Trailer type" className="h-7 text-[11px] px-2 w-[140px]" onChange={(e) => setType(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false); }} />
+                    <Button type="button" size="sm" className="h-7 px-2 text-[11px] gap-1" onClick={save}><Check className="h-3 w-3" /> Save</Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-[11px]" onClick={() => setEditing(false)}>Cancel</Button>
+                </div>
+            ) : (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+                    {have ? (
+                        <>
+                            <span><span className="text-muted-foreground">Plate:</span> <strong className="font-mono">{trailer.licensePlate || '—'}</strong></span>
+                            <span><span className="text-muted-foreground">Type:</span> <strong>{trailer.trailerType || '—'}</strong></span>
+                            {trailer.updatedAt && <span className="text-[10px] text-muted-foreground">Received {fmtReceived(trailer.updatedAt)}</span>}
+                        </>
+                    ) : <span className="italic text-muted-foreground">Not received yet</span>}
+                    {!readOnly && (
+                        <button type="button" onClick={startEdit} title="Type or change the trailer information" aria-label="Edit trailer information"
+                            className="inline-flex items-center justify-center h-5 w-5 rounded text-muted-foreground hover:text-foreground hover:bg-muted"><Pencil className="h-3 w-3" /></button>
+                    )}
+                </div>
+            )}
+            {onRequest && !readOnly && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                    {!complete && (
+                        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" disabled={!!busy || !canEmail}
+                            title={canEmail ? 'Email this exhibitor a link to type their trailer plate and type' : 'No email on file for this exhibitor'} onClick={() => send('trailer')}>
+                            {busy === 'trailer' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mail className="h-3 w-3" />} Request trailer info
+                        </Button>
+                    )}
+                    {!complete && hasHealthMissing && (
+                        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" disabled={!!busy || !canEmail}
+                            title="One email that asks for the missing health papers AND the trailer information" onClick={() => send('both')}>
+                            {busy === 'both' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mail className="h-3 w-3" />} Request both
+                        </Button>
+                    )}
+                </div>
+            )}
+            {requestedAt && !complete && <p className="text-[10px] text-muted-foreground">Last requested {fmtRequested(requestedAt)}</p>}
+        </div>
+    );
+};
+
+export const HorseHealthDocs = ({ slots, showId, bookingId, secret, onEnsureSecret, onRequest, canEmail, requestedAt, horseDocs, onChange, onLog, onEditHorses, readOnly, kinds = getRequiredKinds() }) => {
     const { toast } = useToast();
     const [linking, setLinking] = useState(false);
     const [requesting, setRequesting] = useState(false);
@@ -309,7 +403,7 @@ export const HorseHealthDocs = ({ slots, showId, bookingId, secret, onEnsureSecr
                                         </span>
                                         {kinds.map((k) => (
                                             <DocCell key={k.key} slot={slot} kind={k} showId={showId} bookingId={bookingId} secret={secret}
-                                                horseDocs={horseDocs} slotCount={slots.length} onChange={onChange} readOnly={readOnly} />
+                                                horseDocs={horseDocs} slotCount={slots.length} onChange={onChange} onLog={onLog} readOnly={readOnly} />
                                         ))}
                                     </>
                                 )}
