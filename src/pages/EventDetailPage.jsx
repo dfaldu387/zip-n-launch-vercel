@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import PublicPlacingsTable from '@/components/results/PublicPlacingsTable';
 import { hasEntryData } from '@/lib/resultsUtils';
 import { classNumbersShown } from '@/lib/showBillUtils';
+import { isValidTimeZone, zoneFriendlyName, zoneAbbreviation } from '@/lib/showTimeZone';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Calendar, MapPin, Award, BookOpen, Share2, Twitter, Facebook, ExternalLink, Clock, Users, Trophy, Loader2, Building2, Mail, Phone, FileText, Image as ImageIcon, ZoomIn, Download, Printer, ShoppingCart, Wrench } from 'lucide-react';
@@ -211,6 +212,10 @@ const EventDetailPage = () => {
             coverImageUrl: housingRec?.project_data?.coverImageUrl
               || projectDataObj.coverImageUrl
               || records.find((r) => r.project_data?.coverImageUrl)?.project_data?.coverImageUrl,
+            // The show time zone is also set from Housing & Grounds Manager.
+            showTimeZone: housingRec?.project_data?.showTimeZone
+              || projectDataObj.showTimeZone
+              || records.find((r) => r.project_data?.showTimeZone)?.project_data?.showTimeZone,
             moduleStatuses: {
               ...(projectDataObj.moduleStatuses || {}),
               housing: housingRec ? 'published' : projectDataObj.moduleStatuses?.housing,
@@ -921,6 +926,12 @@ const EventDetailPage = () => {
                               </a>
                             </Button>
                           </div>
+                          {/* Only shown when the show has a time zone set (Notification Settings). */}
+                          {isValidTimeZone(projectData?.showTimeZone) && (
+                            <p className="text-muted-foreground text-xs mt-1.5">
+                              Show time: {zoneFriendlyName(projectData.showTimeZone)} ({zoneAbbreviation(projectData.showTimeZone, new Date(event.startDate || Date.now()))})
+                            </p>
+                          )}
                         </div>
                       );
                     })()}

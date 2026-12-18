@@ -34,11 +34,14 @@ const esc = (v: unknown): string =>
 const b64url = (s: string) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const cleanName = (n: unknown, fallback: string) => String(n || fallback).replace(/\s*[×x]\s*\d+\s*$/, "");
 
-const whenText = (iso: string, timeZone: unknown) => {
+// Written in the SHOW's time zone (Notification Settings > Show time zone) so everyone reads the
+// same clock; shows that never set one fall back to the sender's browser zone, then UTC.
+const whenText = (iso: string, showZone: unknown, timeZone: unknown) => {
   const fmt = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" } as const;
   const d = new Date(iso);
-  try { return d.toLocaleString("en-US", { ...fmt, timeZone: String(timeZone || "UTC") }); }
-  catch { return d.toLocaleString("en-US", { ...fmt, timeZone: "UTC" }); }
+  const zoneOk = (z: unknown) => { try { new Intl.DateTimeFormat("en-US", { timeZone: String(z) }); return !!z; } catch { return false; } };
+  const zone = zoneOk(showZone) ? String(showZone) : zoneOk(timeZone) ? String(timeZone) : "UTC";
+  return d.toLocaleString("en-US", { ...fmt, timeZone: zone });
 };
 
 const page = (accent: string, heading: string, intro: string, body: string, link: string, buttonLabel: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:24px 12px;background:#eef2f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;">
@@ -141,7 +144,7 @@ serve(async (req: Request): Promise<Response> => {
       });
 
     const sent: string[] = [];
-    const when = whenText(createdAt, timeZone);
+    const when = whenText(createdAt, pd?.showTimeZone, timeZone);
 
     for (const p of people.values()) {
       if (kind === "supply_order") {

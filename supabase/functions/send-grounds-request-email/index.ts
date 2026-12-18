@@ -149,15 +149,17 @@ serve(async (req: Request): Promise<Response> => {
       if (currentStatus !== expected) return json({ success: true, skipped: "status_changed" });
     }
 
-    const { data: project } = await admin.from("projects").select("project_name, user_id").eq("id", row.show_id).maybeSingle();
+    const { data: project } = await admin.from("projects").select("project_name, user_id, project_data").eq("id", row.show_id).maybeSingle();
     const showName = project?.project_name || "the show";
-    // The browser tells us its time zone so the time matches what the person sees on screen.
-    // The zone name is shown (e.g. "3:42 PM EST") so it is never ambiguous. Falls back to UTC.
+    // The time is written in the SHOW's time zone (Notification Settings > Show time zone), so
+    // everyone reads the same clock. Shows that never set one fall back to the sender's browser
+    // zone, then UTC. The zone name is shown (e.g. "3:42 PM PST") so it is never ambiguous.
     const fmt = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" } as const;
     const created = new Date(row.created_at);
-    let when: string;
-    try { when = created.toLocaleString("en-US", { ...fmt, timeZone: String(timeZone || "UTC") }); }
-    catch { when = created.toLocaleString("en-US", { ...fmt, timeZone: "UTC" }); }
+    const zoneOk = (z: unknown) => { try { new Intl.DateTimeFormat("en-US", { timeZone: String(z) }); return !!z; } catch { return false; } };
+    const showZone = project?.project_data?.showTimeZone;
+    const useZone = zoneOk(showZone) ? String(showZone) : zoneOk(timeZone) ? String(timeZone) : "UTC";
+    const when = created.toLocaleString("en-US", { ...fmt, timeZone: useZone });
 
     const sendMail = (to: string, subject: string, htmlBody: string) =>
       fetch("https://api.postmarkapp.com/email", {

@@ -65,6 +65,7 @@ const AnalyticsCharts = lazy(() => import('@/components/housing/AnalyticsCharts'
 const HousingCalendarPanel = lazy(() => import('@/components/housing/HousingCalendarSwitch'));
 const MaintenancePanel = lazy(() => import('@/components/housing/MaintenancePanel'));
 const NotificationSettingsPanel = lazy(() => import('@/components/housing/NotificationSettingsPanel'));
+const ShowTimeZoneCard = lazy(() => import('@/components/housing/ShowTimeZoneCard'));
 import { AssignedChips, HorseChips } from '@/components/housing/AssignedChips';
 import { getRequestedStallCount, getAssignedStallsForBooking, assignStallToBooking, unassignBookingStalls, getLiveBookingIds, isStallHeld } from '@/lib/stallAssignment';
 import { campingTypeDeleteBlock, bookedQtyByType, campingTypeLabel, paintCampingType, getCampingTypes, areaFieldsFromTypes, campingTypeTotal, updateCampingType, duplicateCampingType, removeCampingType, newCampingType, assignedCountByType } from '@/lib/rvCampingTypes';
@@ -4596,7 +4597,7 @@ const HOUSING_SECTION_VALUES = [
     'masterlist', 'assign', 'charts', 'supplyorders', 'calendar', 'maintenance', 'analytics',
 ];
 
-const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUpdateBookingFields, onSaveDeliverySecrets, onSaveHorseDocSecrets, onSaveNotificationContacts, projectId, onUpdateBarns, onUpdateRvAreas, onUpdateCover, onAddBookingImmediate, onRemoveBookingImmediate, onUpdateDayNote, sectionSelectContainer, brandingContent }) => {
+const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUpdateBookingFields, onSaveDeliverySecrets, onSaveHorseDocSecrets, onSaveNotificationContacts, onSaveShowTimeZone, projectId, onUpdateBarns, onUpdateRvAreas, onUpdateCover, onAddBookingImmediate, onRemoveBookingImmediate, onUpdateDayNote, sectionSelectContainer, brandingContent }) => {
     const pd = show.project_data || {};
     const { toast } = useToast();
     const { profile, refreshProfile } = useAuth();
@@ -6749,8 +6750,9 @@ const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUp
 
                 {/* ── Notification Settings — who gets which email (kept editable once published,
                     like Branding, because contacts change during the show) ── */}
-                <TabsContent value="notifications" className="mt-4 min-w-0">
+                <TabsContent value="notifications" className="mt-4 min-w-0 space-y-4">
                     <Suspense fallback={<div className="py-8 text-center text-sm text-muted-foreground">Loading settings…</div>}>
+                        <ShowTimeZoneCard value={show.project_data?.showTimeZone} onSave={onSaveShowTimeZone} />
                         <NotificationSettingsPanel
                             saved={show.project_data?.notificationContacts}
                             secrets={show.project_data?.notificationSecrets}
@@ -8761,6 +8763,13 @@ const HousingGroundsManagerPage = () => {
         }));
     }, [selectedShowId, commitShowData]);
 
+    // Show time zone (Notification Settings tab). Its own key on the newest saved copy, so nothing
+    // else on the show is touched. Editable even when Published, like the contacts.
+    const saveShowTimeZone = useCallback(async (zone) => {
+        if (!selectedShowId) return;
+        await commitShowData(latest => ({ data: { ...latest, showTimeZone: zone } }));
+    }, [selectedShowId, commitShowData]);
+
     // Horse health upload links (one secret per booking, created the first time the
     // office copies or emails that booking's link). Kept in their own map on the show,
     // never on the booking. A secret that already exists is kept, so a link sent
@@ -9016,6 +9025,7 @@ const HousingGroundsManagerPage = () => {
                                 onSaveDeliverySecrets={saveDeliverySecrets}
                                 onSaveHorseDocSecrets={saveHorseDocSecrets}
                                 onSaveNotificationContacts={saveNotificationContacts}
+                                onSaveShowTimeZone={saveShowTimeZone}
                                 projectId={selectedShowId}
                                 onUpdateBarns={updateBarnsImmediate}
                                 onUpdateRvAreas={updateRvAreasImmediate}
