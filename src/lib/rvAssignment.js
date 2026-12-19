@@ -195,10 +195,10 @@ export function copyRvLayout(source, target) {
     const from = ensureRvSpots(source).spots;
     const spots = ensureRvSpots(target).spots.map((spot, i) => {
         const src = from[i];
-        const { type: _t, amps: _a, rotation: _r, stackOf: _so, stackDir: _sd, ...rest } = spot;
+        const { type: _t, amps: _a, rotation: _r, stackOf: _so, stackDir: _sd, gap: _g, ...rest } = spot;
         const out = { ...rest };
         if (spot.bookingId) { if (spot.type) out.type = spot.type; }
-        else if (src?.type) out.type = src.type;
+        else if (src?.type) { out.type = src.type; if (src.gap) out.gap = true; }
         if (src?.amps) out.amps = src.amps;
         if (normalizeRvRotation(src?.rotation)) out.rotation = normalizeRvRotation(src.rotation);
         if (src?.stackOf) { out.stackOf = String(src.stackOf).replace(source.id, target.id); out.stackDir = src.stackDir === 'beside' ? 'beside' : 'below'; }
@@ -315,9 +315,23 @@ export function rvRowCells(spots = [], perRow = 10) {
     const per = Math.max(1, Number(perRow) || 10);
     const rows = [];
     for (let i = 0; i < base.length; i += per) {
-        rows.push(base.slice(i, i + per).map(s => [s, ...(kids.get(s.id) || [])]));
+        rows.push(rvRowMinusSpareGaps(base.slice(i, i + per)).map(s => [s, ...(kids.get(s.id) || [])]));
     }
     return rows;
+}
+
+// A sideways spot is two upright spots wide, so it would push the rest of its row over (Robert 12-19).
+// Clearing a spot leaves an invisible gap at the row's end (see clearRvSpots): that gap pays for the
+// extra width. One gap is given up per sideways spot, so the row ends up as wide as its neighbours.
+// A row with no gaps is left as it is. Works on one flat row of spots; returns the row without those gaps.
+export function rvRowMinusSpareGaps(row = []) {
+    let owed = row.filter(s => normalizeRvRotation(s?.rotation) === 90 && !s?.stackOf).length;
+    if (!owed) return row;
+    const out = [...row];
+    for (let i = out.length - 1; i >= 0 && owed > 0; i--) {
+        if (out[i]?.gap && !out[i].bookingId) { out.splice(i, 1); owed--; }
+    }
+    return out;
 }
 
 export const rvHasStacks = (spots = []) => (spots || []).some(rvIsStacked);
@@ -376,7 +390,16 @@ const roadsOf = (area) => [...(area.layoutRoadsAfter || [])];
 export function addRvRow(area, side = 'bottom') {
     const { base: spots, extras } = splitRvStacks(ensureRvSpots(area).spots);
     const perRow = perRowOf(area);
-    const blanks = Array.from({ length: perRow }, () => ({ bookingId: null }));
+    // A new row takes the turn of the row it sits next to (the bottom row for 'bottom', the top row for 'top'),
+    // spot by spot, so a row of sideways spots grows into another row of sideways spots (Robert 12-19).
+    // Only turns are copied, never numbers, bookings, types or gaps. A short last row copies what it has.
+    // Each new spot copies the spot straight above it (bottom) or below it (top). When the last row is short,
+    // the first new spots finish that row, so "above" is worked out from each spot's own position.
+    const blanks = Array.from({ length: perRow }, (_, i) => {
+        const src = side === 'top' ? spots[i] : spots[spots.length + i - perRow];
+        const rot = src && !src.gap ? normalizeRvRotation(src.rotation) : 0;
+        return rot ? { bookingId: null, rotation: rot } : { bookingId: null };
+    });
     if (side === 'top') {
         return { spots: rekeyWithStacks(area.id, [...blanks, ...spots], extras), perRow, roadsAfter: roadsOf(area).map(i => i + 1) };
     }
@@ -394,6 +417,46 @@ export function addRvColumn(area, side = 'right') {
         out.push(...(side === 'left' ? [{ bookingId: null }, ...row] : [...row, { bookingId: null }]));
     }
     return { spots: rekeyWithStacks(area.id, out, extras), perRow: Math.min(40, perRow + 1), roadsAfter: roadsOf(area) };
+}
+
+// ── Clear spots (Robert 12-19: "a Clear button so I can get rid of the leftover ends") ──
+// Takes the picked spots OUT of the grid. In each row the spots that are left close up to the
+// left; because every row is cut at the same width, the row's end is filled with invisible
+// `gap` spots (type 'empty' + gap:true: never sold, drawn as nothing). The last row simply gets
+// shorter, and a row that is nothing but gaps disappears (its roadway goes with it).
+// A spot stacked on a cleared spot goes with it. Refused (null) when nothing is picked or an
+// exhibitor is on any spot that would go. Returns { spots, perRow, roadsAfter } like removeRvRow.
+export const rvIsGap = (spot) => !!spot?.gap;
+
+export function clearRvSpots(area, spotIds) {
+    const ids = new Set([].concat(spotIds));
+    const { spots } = ensureRvSpots(area);
+    const { base, extras } = splitRvStacks(spots);
+    const picked = spots.filter(s => ids.has(s.id) && !s.gap);
+    if (!picked.length) return null;
+    const gone = new Set(picked.map(s => s.id));
+    const goneExtras = extras.filter(e => gone.has(e.stackOf));
+    if ([...picked, ...goneExtras].some(s => s.bookingId)) return null;
+    goneExtras.forEach(e => gone.add(e.id));
+    const keptExtras = extras.filter(e => !gone.has(e.id));
+
+    const perRow = perRowOf(area);
+    const out = [];
+    const keptRows = []; // original row index of every row that survived
+    for (let i = 0, r = 0; i < base.length; i += perRow, r++) {
+        const row = base.slice(i, i + perRow);
+        const isLast = i + perRow >= base.length;
+        const real = row.filter(s => !gone.has(s.id) && !s.gap);
+        if (!real.length) continue; // nothing but gaps / cleared spots: the row goes
+        const pad = isLast ? 0 : row.length - real.length;
+        out.push(...real, ...Array.from({ length: pad }, () => ({ bookingId: null, type: 'empty', gap: true })));
+        keptRows.push(r);
+    }
+    const roadsAfter = [...new Set(roadsOf(area)
+        .map(r => keptRows.filter(k => k <= r).length - 1)
+        .filter(n => n >= 0 && n < keptRows.length - 1))].sort((a, b) => a - b);
+    const next = rekeyWithStacks(area.id, out, keptExtras);
+    return next ? { spots: next, perRow, roadsAfter } : null;
 }
 
 // When an area's spot count goes DOWN, drop the extra spots from the saved list — the public

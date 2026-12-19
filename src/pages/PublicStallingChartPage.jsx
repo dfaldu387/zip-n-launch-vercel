@@ -50,6 +50,7 @@ const UnitGrid = ({ name, units, layoutCols, stallCount, rowLabels, colLabels, c
     // free-row chart (an area with rotated spots) gives each spot its own width and height.
     const renderCell = (unit, ci, box, unwind = 0) => {
                                     const type = unit.type || 'stall';
+                                    if (unit.gap) return <div key={ci} className={box} aria-hidden="true" />;
                                     if (type === 'roadway') {
                                         return (
                                             <div key={ci} className={cn(box, "rounded-sm border border-amber-400/60 bg-amber-200/70 flex items-center justify-center text-[9px] uppercase font-semibold text-amber-800 font-mono")}>

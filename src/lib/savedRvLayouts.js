@@ -26,6 +26,7 @@ export function extractRvLayout(area) {
         })),
         cells: spots.map((s, _i, all) => ({
             ...(SPOT_TYPES.has(s.type) ? { type: s.type } : {}),
+            ...(s.gap ? { gap: true } : {}),
             ...(s.customNumber ? { customNumber: String(s.customNumber) } : {}),
             ...(idx.has(s.campingTypeId) && !s.type ? { typeIndex: idx.get(s.campingTypeId) } : {}),
             ...(s.amps ? { amps: String(s.amps) } : {}),
@@ -65,6 +66,7 @@ export function applyRvLayout(area, layout, makeId) {
         id: `${area.id}::spot::${i + 1}`,
         bookingId: null,
         ...(SPOT_TYPES.has(c.type) ? { type: c.type } : {}),
+        ...(c.gap && c.type === 'empty' ? { gap: true } : {}),
         ...(c.customNumber ? { customNumber: String(c.customNumber) } : {}),
         ...(!c.type && types[c.typeIndex] ? { campingTypeId: types[c.typeIndex].id } : {}),
         ...(c.amps ? { amps: String(c.amps) } : {}),

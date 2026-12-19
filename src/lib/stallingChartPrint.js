@@ -104,6 +104,7 @@ function buildStallingChartHtml({
     // layer, so they render as free/taken with their number.
     const cellHtml = (unit, { outline = '', useLayer = false } = {}) => {
         const type = unit.type || 'stall';
+        if (unit.gap) return '<div class="cell" style="visibility:hidden"></div>';
         if (type === 'roadway') return '<div class="cell room road">Road</div>';
         if (type !== 'stall') {
             // Blocked shows its number; office/feed/wash/tack show their name; aisle &
@@ -220,7 +221,7 @@ function buildStallingChartHtml({
                     // A 45 / -45 spot is drawn tilted and a little smaller, in side room of its own.
                     return deg ? `<div style="flex:none;margin:0 ${RV_TILT_MARGIN_PX}px;transform:rotate(${deg}deg) scale(${RV_TILT_SCALE})">${html}</div>` : html;
             };
-            const rows = stacked ? cellRows : Array.from({ length: rowCount }, (_, ri) => units.slice(ri * cols, ri * cols + cols).map(u => [u]));
+            const rows = rvRowCells(units, cols);
             for (let ri = 0; ri < rowCount; ri++) {
                 const boxes = rows[ri].map(group => {
                     if (group.length === 1) return toBox(group[0]);

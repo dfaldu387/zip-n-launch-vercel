@@ -23,7 +23,7 @@ import {
     ScanLine, FileText, ImagePlus, Lock, Globe, Pencil,
     ChevronDown, ChevronLeft, ChevronRight, Clock, Phone, Mail, CheckCircle2, RefreshCw,
     ClipboardList, Package, Truck, ArrowUpDown, BarChart3, Printer, MoreHorizontal,
-    Map as MapIcon, List as ListIcon, Download, CalendarDays, Wrench,
+    Map as MapIcon, List as ListIcon, Download, CalendarDays, Wrench, Undo2, Redo2,
 } from 'lucide-react';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { LinkToExistingShow } from '@/components/shared/LinkToExistingShow';
@@ -69,7 +69,7 @@ const ShowTimeZoneCard = lazy(() => import('@/components/housing/ShowTimeZoneCar
 import { AssignedChips, HorseChips } from '@/components/housing/AssignedChips';
 import { getRequestedStallCount, getAssignedStallsForBooking, assignStallToBooking, unassignBookingStalls, getLiveBookingIds, isStallHeld } from '@/lib/stallAssignment';
 import { campingTypeDeleteBlock, bookedQtyByType, campingTypeLabel, paintCampingType, getCampingTypes, areaFieldsFromTypes, campingTypeTotal, updateCampingType, duplicateCampingType, removeCampingType, newCampingType, assignedCountByType } from '@/lib/rvCampingTypes';
-import { unassignBookingRvSpots, ensureAllRvSpots, getRequestedRvCount, getAssignedRvSpotsForBooking, ensureRvSpots, setRvCustomNumber, fillRvSequence, clearRvCustomNumbers, duplicateRvNumbers, setRvSpotType, setRvSpotAmps, copyRvLayout, addRvRow, addRvColumn, removeRvRow, removeRvColumn, sellableRvSpotCount, paintRvEmpty, setRvSpotLabel, setRvSpotRotation, nextRvRotation, rvTiltStyle, rvRowCells, addRvStackedSpots } from '@/lib/rvAssignment';
+import { unassignBookingRvSpots, ensureAllRvSpots, getRequestedRvCount, getAssignedRvSpotsForBooking, ensureRvSpots, setRvCustomNumber, fillRvSequence, clearRvCustomNumbers, duplicateRvNumbers, setRvSpotType, setRvSpotAmps, copyRvLayout, addRvRow, addRvColumn, removeRvRow, removeRvColumn, sellableRvSpotCount, paintRvEmpty, setRvSpotLabel, setRvSpotRotation, nextRvRotation, rvTiltStyle, rvRowCells, addRvStackedSpots, clearRvSpots } from '@/lib/rvAssignment';
 import { beddingItemsOf } from '@/lib/stallLayers';
 import { downloadInvoicePdf, computeBookingTotal } from '@/lib/invoiceGenerator';
 import { getBookingDisplayStatus, pairStallUnits, stallUnitPrice } from '@/lib/bookingPricing';
@@ -1914,6 +1914,121 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
         setRvSelected(new Set());
         toast({ title: `${rvSelected.size} spot${rvSelected.size === 1 ? '' : 's'} added ${dir}`, description: 'They took the next free numbers.' });
     };
+    // Delete the picked spots from the grid (Robert 12-19). Spots after them close up; refused when an exhibitor is on one.
+    const clearPickedSpots = () => {
+        const ids = [...rvSelected];
+        if (!ids.length) return;
+        const result = clearRvSpots(rvArea, ids);
+        if (!result) {
+            toast({ title: "Can't clear that", description: 'An exhibitor is on one of those spots (or on a spot stacked on it). Move them first.', variant: 'destructive' });
+            return;
+        }
+        const before = rvSpots.length;
+        onUpdate('layoutCells', result.spots.length);
+        onUpdate('layoutRoadsAfter', result.roadsAfter || []);
+        writeSpots(result.spots);
+        setRvSelected(new Set());
+        toast({ title: `${ids.length} spot${ids.length === 1 ? '' : 's'} cleared`, description: `The grid now has ${result.spots.length} spots (was ${before}). Camping type counts did not change.` });
+    };
+    // ── Back / Forward (Robert 12-19) ──
+    // Every change to the grid (spots, size, roadways) is remembered while this page is open (last 50).
+    // Back / Forward put the layout shape back; exhibitors are never moved by it: if bookings on the
+    // spots changed since, Back stops there instead of guessing.
+    const rvHistRef = useRef({ undo: [], redo: [], last: null, key: '', restoring: false, pushedAt: 0 });
+    const [rvHistTick, setRvHistTick] = useState(0);
+    const rvHotRef = useRef(false);
+    const rvTakeSnap = () => ({
+        spots: ensureRvSpots(rvArea).spots,
+        layoutCells: rvArea.layoutCells,
+        layoutPerRow: rvArea.layoutPerRow,
+        layoutRoadsAfter: rvArea.layoutRoadsAfter || [],
+    });
+    // What counts as "a layout change": everything except who is booked on a spot.
+    const rvSnapKey = (s) => JSON.stringify([s.spots.map(({ bookingId: _b, ...rest }) => rest), s.layoutCells ?? null, s.layoutPerRow ?? null, s.layoutRoadsAfter]);
+    const rvBookingSig = (spots) => JSON.stringify(spots.filter(s => s.bookingId).map(s => [s.id, s.bookingId]));
+    useEffect(() => {
+        if (variant !== 'inventory') return;
+        const h = rvHistRef.current;
+        const snap = rvTakeSnap();
+        const key = rvSnapKey(snap);
+        if (h.last === null) { h.last = snap; h.key = key; return; }
+        if (key !== h.key) {
+            if (h.restoring) h.restoring = false;
+            else if (Date.now() - h.pushedAt > 150) {
+                // (a change that lands in several renders back to back is still ONE step)
+                h.undo.push(h.last);
+                if (h.undo.length > 50) h.undo.shift();
+                h.redo = [];
+                h.pushedAt = Date.now();
+                setRvHistTick(t => t + 1);
+            }
+            h.key = key;
+        }
+        h.last = snap;
+    }, [rvArea]); // eslint-disable-line react-hooks/exhaustive-deps
+    const rvRestore = (snap) => {
+        const h = rvHistRef.current;
+        if (rvBookingSig(snap.spots) !== rvBookingSig(ensureRvSpots(rvArea).spots)) {
+            h.undo = []; h.redo = [];
+            setRvHistTick(t => t + 1);
+            toast({ title: "Can't go back any further", description: 'Exhibitors were moved on these spots since then. Back never moves an exhibitor.', variant: 'destructive' });
+            return false;
+        }
+        const liveTypeIds = new Set(campingTypes.map(t => t.id));
+        const spots = snap.spots.map(s => {
+            if (!s.campingTypeId || liveTypeIds.has(s.campingTypeId)) return s;
+            const { campingTypeId: _c, ...rest } = s;
+            return rest;
+        });
+        if (rvSnapKey({ ...snap, spots }) !== h.key) h.restoring = true;
+        onUpdate('layoutCells', snap.layoutCells ?? spots.length);
+        if (snap.layoutPerRow !== undefined) onUpdate('layoutPerRow', snap.layoutPerRow);
+        onUpdate('layoutRoadsAfter', snap.layoutRoadsAfter || []);
+        writeSpots(spots);
+        setRvSelected(new Set());
+        return true;
+    };
+    const rvUndo = () => {
+        const h = rvHistRef.current;
+        const prev = h.undo[h.undo.length - 1];
+        if (!prev) return;
+        const current = h.last;
+        if (!rvRestore(prev)) return;
+        h.undo.pop();
+        h.redo.push(current);
+        setRvHistTick(t => t + 1);
+    };
+    const rvRedo = () => {
+        const h = rvHistRef.current;
+        const next = h.redo[h.redo.length - 1];
+        if (!next) return;
+        const current = h.last;
+        if (!rvRestore(next)) return;
+        h.redo.pop();
+        h.undo.push(current);
+        setRvHistTick(t => t + 1);
+    };
+    const rvCanUndo = rvHistRef.current.undo.length > 0;
+    const rvCanRedo = rvHistRef.current.redo.length > 0;
+    // Cmd/Ctrl+Z = Back, Cmd/Ctrl+Shift+Z (or Ctrl+Y) = Forward, Delete = Clear spots. Only while the
+    // mouse is over this editor and the cursor is not in a text box.
+    const rvKeysRef = useRef(null);
+    rvKeysRef.current = { rvUndo, rvRedo, clearPickedSpots, tool: rvTool, picked: rvSelected.size, active: expanded && variant === 'inventory' && !rvArea.layoutLocked && !sectionLocked };
+    useEffect(() => {
+        const onKey = (e) => {
+            const k = rvKeysRef.current;
+            if (!k?.active || !rvHotRef.current) return;
+            const el = e.target;
+            if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
+            const mod = e.metaKey || e.ctrlKey;
+            const key = e.key.toLowerCase();
+            if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) k.rvRedo(); else k.rvUndo(); }
+            else if (mod && key === 'y') { e.preventDefault(); k.rvRedo(); }
+            else if ((e.key === 'Delete' || e.key === 'Backspace') && k.tool === 'select' && k.picked) { e.preventDefault(); k.clearPickedSpots(); }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, []);
     const renameSpot = (spotId, value) => {
         const next = setRvCustomNumber(rvArea, spotId, value);
         if (next) onUpdate('spots', next);
@@ -2123,7 +2238,15 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
                                             {rvArea.layoutLocked ? 'Locked — click to edit' : 'Lock layout'}
                                         </Button>
                                     </div>
-                                    <fieldset disabled={!!rvArea.layoutLocked} className="space-y-3 min-w-0 border-0 p-0 m-0 disabled:opacity-70">
+                                    <fieldset disabled={!!rvArea.layoutLocked} className="space-y-3 min-w-0 border-0 p-0 m-0 disabled:opacity-70"
+                                        onPointerEnter={() => { rvHotRef.current = true; }} onPointerLeave={() => { rvHotRef.current = false; }}>
+                                    <div className="flex flex-wrap items-center gap-2" data-hist={rvHistTick}>
+                                        <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1" disabled={!rvCanUndo}
+                                            title="Back: undo the last layout change (Ctrl/Cmd+Z)" onClick={rvUndo}><Undo2 className="h-3.5 w-3.5" /> Back</Button>
+                                        <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1" disabled={!rvCanRedo}
+                                            title="Forward: put back what Back undid (Ctrl/Cmd+Shift+Z)" onClick={rvRedo}>Forward <Redo2 className="h-3.5 w-3.5" /></Button>
+                                        <span className="text-muted-foreground">Made a mistake? Back puts the layout as it was. It never moves an exhibitor.</span>
+                                    </div>
                                     <div className="flex flex-wrap items-center gap-2">
                                         <span className="text-muted-foreground">Fill all spots from:</span>
                                         <Input
@@ -2191,7 +2314,10 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
                                             <Button type="button" size="sm" variant="outline" className="h-7 text-xs"
                                                 onClick={() => setRvSelected(new Set(rvSpots.map(s => s.id)))}>Select all</Button>
                                             <Button type="button" size="sm" variant="outline" className="h-7 text-xs" disabled={!rvSelected.size}
-                                                onClick={() => setRvSelected(new Set())}>Clear</Button>
+                                                title="Un-pick everything (the spots stay in the grid)" onClick={() => setRvSelected(new Set())}>Unpick</Button>
+                                            <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1 border-destructive/50 text-destructive hover:bg-destructive/10" disabled={!rvSelected.size}
+                                                title="Delete the picked spots from the grid. The spots after them close up." onClick={clearPickedSpots}>
+                                                <Trash2 className="h-3 w-3" /> Clear spots</Button>
                                             <span className="text-muted-foreground ml-2">Turn to:</span>
                                             {[[0, 'Upright'], [90, 'Sideways'], [45, '45°'], [-45, '-45°']].map(([deg, label]) => (
                                                 <Button key={deg} type="button" size="sm" className="h-7 text-xs" disabled={!rvSelected.size}
@@ -2244,7 +2370,9 @@ const RvAreaCard = ({ rvArea, onUpdate, onRemove, otherRvAreas = [], venueName =
                                                         const tilt = rvTiltStyle(spot);
                                                         const el = (() => {
                                                         const cellSize = rvCellSize(spot);
-                                                        const dup = rvDuplicates.has(String(spot.number).toLowerCase());
+                                                        // A gap is what is left when spots are cleared out of a row: it takes room, shows nothing.
+                                                        if (spot.gap) return <div key={spot.id} className={cn(cellSize, 'shrink-0')} aria-hidden="true" />;
+                                                        const dup =rvDuplicates.has(String(spot.number).toLowerCase());
                                                         if (rvTool === 'select') {
                                                             const picked = rvSelected.has(spot.id);
                                                             return (

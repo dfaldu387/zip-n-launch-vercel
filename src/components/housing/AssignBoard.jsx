@@ -18,7 +18,7 @@ import {
 } from '@/lib/stallAssignment';
 import {
     ensureAllRvSpots, getRequestedRvCount, getAssignedRvSpotsForBooking,
-    assignRvSpotToBooking, unassignRvSpot, applyPlanToRvAreas, rvSpotsHaveRotation, normalizeRvRotation, rvTiltStyle, rvTiltDeg, RV_TILT_MARGIN_PX,
+    assignRvSpotToBooking, unassignRvSpot, applyPlanToRvAreas, rvSpotsHaveRotation, rvRowMinusSpareGaps, normalizeRvRotation, rvTiltStyle, rvTiltDeg, RV_TILT_MARGIN_PX,
 } from '@/lib/rvAssignment';
 import { printStallingChartPdf, downloadStallingChartPdf } from '@/lib/stallingChartPrint';
 import { ConfirmationDialog } from '@/components/ConfirmationDialog';
@@ -283,6 +283,8 @@ const UnitCell = ({
     if (!assignable) {
         // Office / feed / wash / tack keep their name. Aisle and empty print nothing —
         // a quiet grey box, not the word "aisl" repeated across the row.
+        // A spot cleared out of an RV row leaves an invisible gap that only keeps the row's width.
+        if (unit.gap) return <div className={cn('shrink-0 -ml-px -mt-px', cellCls)} aria-hidden="true" />;
         const look = cellAppearance(unit);
         if (look) {
             // Colour-coded Empty box (or an old Office / Feed / Wash / Tack box): a solid
@@ -1740,8 +1742,12 @@ const ContainerChart = ({
         () => computeGridLabels(units, c), [units, c]
     );
     const grid = useMemo(
-        () => Array.from({ length: rowCount }, (_, r) => units.slice(r * c, r * c + c)),
-        [units, c, rowCount]
+        () => Array.from({ length: rowCount }, (_, r) => {
+            const row = units.slice(r * c, r * c + c);
+            // A cleared spot's invisible gap pays for the width of a sideways spot in its row (see rvRowMinusSpareGaps).
+            return !isStalls ? rvRowMinusSpareGaps(row) : row;
+        }),
+        [units, c, rowCount, isStalls]
     );
     const rotatedRoadWidth = rotated
         ? Math.max(...grid.map(row => row.reduce((n, u) => n + SHAPES[size][shapeOf(u)].w + (rvTiltStyle(u) ? 2 * RV_TILT_MARGIN_PX : 0), 0) - (row.length - 1)))
