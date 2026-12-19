@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { PRINT_BRAND_CSS, wrapPrintBody, chunkList } from '@/lib/printBranding';
+import logoImage from '@/assets/logo.png';
 import {
     DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -431,17 +432,20 @@ const printOrderPdf = ({ r, showName, docKinds, includeLog, logEntries, balanceD
         ? `<ul>${r.stayLines.map(l => `<li>${e(l.qty)} × ${e(l.name)} — ${e(l.flat ? 'Flat, full stay' : l.nightsText ? `Nights: ${l.nightsText}` : 'Nightly, full stay')}</li>`).join('')}</ul>`
         : '';
     const logHtml = includeLog
-        ? `<h2>Activity Log</h2>${logEntries.length
+        ? `<div class="logpage"><p class="sub">${e(showName)}</p><h1>${e(r.name)} <span class="muted">#${e(r.ref)}</span> — Activity Log</h1>${logEntries.length
             ? `<table class="grid log"><tbody>${logEntries.map(x => `<tr><td class="nw">${e(fmtDateTime(x.at))}</td><td>${e(x.message)}</td></tr>`).join('')}</tbody></table>`
-            : '<p class="muted">No activity recorded</p>'}`
+            : '<p class="muted">No activity recorded</p>'}</div>`
         : '';
     const html = `<!doctype html><html><head><title>${e(showName)} — ${e(r.name)} #${e(r.ref)}</title>
         <style>
             *{box-sizing:border-box}
             @page{size:portrait;margin:14mm}
-            body{font-family:system-ui,Arial,sans-serif;color:#111;font-size:14.5px;margin:0}
-            h1{font-size:24px;margin:0 0 3px}
-            h2{font-size:15px;margin:22px 0 8px;padding-bottom:3px;border-bottom:1px solid #ccc;text-transform:uppercase;letter-spacing:.03em}
+            body{font-family:system-ui,Arial,sans-serif;color:#111;font-size:12.5px;margin:0}
+            .hdr{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+            .hdr img{height:40px;width:auto;max-width:150px;object-fit:contain}
+            .logpage{break-before:page;page-break-before:always}
+            h1{font-size:20px;margin:0 0 3px}
+            h2{font-size:13px;margin:10px 0 5px;padding-bottom:3px;border-bottom:1px solid #ccc;text-transform:uppercase;letter-spacing:.03em}
             .sub{color:#666;font-size:13px;margin:0 0 3px}
             .muted{color:#666;font-size:13px;margin:2px 0}
             .bad{color:#b91c1c;font-weight:600}
@@ -449,20 +453,21 @@ const printOrderPdf = ({ r, showName, docKinds, includeLog, logEntries, balanceD
             table{border-collapse:collapse;width:100%}
             table.kv th{text-align:left;font-weight:600;color:#555;width:34%;padding:3px 8px 3px 0;vertical-align:top}
             table.kv td{padding:3px 0}
-            table.grid{font-size:13px}
-            table.grid th,table.grid td{border:1px solid #ccc;padding:5px 8px;text-align:left}
+            table.grid{font-size:12px}
+            table.grid th,table.grid td{border:1px solid #ccc;padding:3px 6px;text-align:left}
             table.grid th{background:#f3f4f6}
             td.nw{white-space:nowrap;width:1%}
             ul{margin:2px 0;padding-left:18px}
             section{break-inside:avoid}
-            table.log{font-size:10.5px}
+            table.log{font-size:11px}
             table.log td{padding:2px 6px}
             ${PRINT_BRAND_CSS}
         </style></head><body>
         ${wrapPrintBody(`
-        <p class="sub">${e(showName)} — Order details</p>
+        <div class="hdr"><img src="${new URL(logoImage, window.location.origin).href}" alt="EquiPatterns" />
+        <div><p class="sub">${e(showName)} — Order details</p>
         <h1>${e(r.name)} <span class="muted">#${e(r.ref)}</span></h1>
-        <p class="sub">Generated ${e(human)}</p>
+        <p class="sub">Generated ${e(human)}</p></div></div>
         <div class="cols">
             <section><h2>Contact</h2><table class="kv">
                 ${line('Exhibitor', e(r.name))}${line('Email', e(r.email))}${line('Phone', e(r.phone))}
@@ -484,8 +489,10 @@ const printOrderPdf = ({ r, showName, docKinds, includeLog, logEntries, balanceD
                 <p>${r.rv > 0 ? (r.rvSpotNumbers ? chunkList(r.rvSpotNumbers).map(e).join('<br>') : '<span class="muted">Unassigned</span>') : '<span class="muted">No RV booked</span>'}</p></section>
         </div>
         ${r.trailer && (r.trailer.licensePlate || r.trailer.trailerType) ? `<section><h2>Trailer</h2><p>${e([r.trailer.licensePlate && `Plate ${r.trailer.licensePlate}`, r.trailer.trailerType].filter(Boolean).join(' · '))}${r.trailer.updatedAt ? ` <span class="muted">(received ${e(fmtDateTime(r.trailer.updatedAt))})</span>` : ''}</p></section>` : ''}
-        ${stayLinesHtml ? `<section><h2>Booked Stalls &amp; RV — Nights</h2>${stayLinesHtml}</section>` : ''}
+        <div class="cols">
+        <section><h2>Booked Stalls &amp; RV — Nights</h2>${stayLinesHtml || '<p class="muted">None</p>'}</section>
         <section><h2>Supplies</h2>${suppliesHtml}</section>
+        </div>
         <section><h2>Horses (${r.horses}) &amp; Health Documents</h2>${horsesHtml}</section>
         <section><h2>Notes</h2><p style="white-space:pre-wrap">${r.booking.notes ? e(r.booking.notes) : '<span class="muted">No notes</span>'}</p></section>
         ${logHtml}
@@ -496,7 +503,11 @@ const printOrderPdf = ({ r, showName, docKinds, includeLog, logEntries, balanceD
     w.document.write(html);
     w.document.close();
     w.focus();
-    w.print();
+    // Wait for the logo so it is in the printout.
+    const img = w.document.images[0];
+    let done = false;
+    const go = () => { if (done) return; done = true; w.print(); };
+    if (img && !img.complete) { img.onload = go; img.onerror = go; setTimeout(go, 3000); } else go();
 };
 
 // One row (collapsed + expandable detail) — its own component so Edit/Delete
@@ -816,20 +827,19 @@ const MasterListRow = ({
                                         secret={horseDocSecrets?.[booking.id]}
                                         onEnsureSecret={onEnsureHorseDocSecret ? () => onEnsureHorseDocSecret(booking.id) : null}
                                         onRequest={onRequestHorseDocs ? () => onRequestHorseDocs([booking.id]) : null}
+                                        onRequestKind={onRequestHorseDocs ? (kind) => onRequestHorseDocs([booking.id], kind === 'health' ? undefined : kind) : null}
+                                        trailerSlot={<TrailerInfo
+                                            trailer={r.trailer}
+                                            onSave={(info) => onUpdateField?.(booking.id, 'trailerInfo', info)}
+                                            onLog={(msg) => onLogActivity?.(booking.id, msg)}
+                                        />}
+                                        trailerComplete={!!(r.trailer?.licensePlate && r.trailer?.trailerType)}
+                                        trailerRequestedAt={r.trailerRequestedAt}
                                         canEmail={!!r.email}
                                         requestedAt={r.docsRequestedAt}
                                         onChange={(next) => onUpdateField?.(booking.id, 'horseDocs', next)}
                                         onLog={(msg) => onLogActivity?.(booking.id, msg)}
                                         onEditHorses={onUpdateFields ? (patch, msg) => onUpdateFields(booking.id, { ...patch, _activityMessage: msg }) : null}
-                                    />
-                                    <TrailerInfo
-                                        trailer={r.trailer}
-                                        requestedAt={r.trailerRequestedAt}
-                                        canEmail={!!r.email}
-                                        hasHealthMissing={r.health.state === 'missing' || r.health.state === 'partial'}
-                                        onRequest={onRequestHorseDocs ? (kind) => onRequestHorseDocs([booking.id], kind) : null}
-                                        onSave={(info) => onUpdateField?.(booking.id, 'trailerInfo', info)}
-                                        onLog={(msg) => onLogActivity?.(booking.id, msg)}
                                     />
                                 </div>
 
@@ -1397,7 +1407,17 @@ const MasterListPanel = ({
     };
     const [confirmRequestAll, setConfirmRequestAll] = useState(false);
     const [requestingAll, setRequestingAll] = useState(false);
-    const requestables = useMemo(() => filtered.filter(isRequestable), [filtered]);
+    const [bulkKind, setBulkKind] = useState('health');
+    const trailerMissing = (r) => !(r.trailer?.licensePlate && r.trailer?.trailerType);
+    const requestsByKind = useMemo(() => {
+        const ok = (r) => !!r.email && r.status !== 'cancelled';
+        const health = filtered.filter(isRequestable);
+        const trailer = filtered.filter(r => ok(r) && trailerMissing(r));
+        const both = filtered.filter(r => isRequestable(r) && trailerMissing(r));
+        return { health, trailer, both };
+    }, [filtered]);
+    const requestables = requestsByKind[bulkKind];
+    const anyRequestable = requestsByKind.health.length + requestsByKind.trailer.length > 0;
     const noEmailMissing = useMemo(
         () => filtered.filter(r => !r.email && r.status !== 'cancelled' && (r.health.state === 'missing' || r.health.state === 'partial')).length,
         [filtered]
@@ -1406,7 +1426,7 @@ const MasterListPanel = ({
         setConfirmRequestAll(false);
         setRequestingAll(true);
         try {
-            const result = await onRequestHorseDocs(requestables.map(r => r.booking.id));
+            const result = await onRequestHorseDocs(requestables.map(r => r.booking.id), bulkKind === 'health' ? undefined : bulkKind);
             const sentSome = (result?.sent || []).length > 0;
             toast({ title: sentSome ? 'Requests sent' : 'Nothing was sent', description: describeRequestResult(result), variant: sentSome ? undefined : 'destructive' });
         } catch (e) {
@@ -1713,12 +1733,23 @@ const MasterListPanel = ({
                 </Select>
                 <div className="flex-1" />
                 {onRequestHorseDocs && (
-                    <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setConfirmRequestAll(true)}
-                        disabled={requestables.length === 0 || requestingAll}
-                        title="Request all unverified: email every exhibitor who still has horse health papers missing">
-                        {requestingAll ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Mail className="h-3.5 w-3.5 mr-1.5" />}
-                        Request docs{requestables.length > 0 ? ` (${requestables.length})` : ''}
-                    </Button>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button variant="outline" size="sm" className="h-8 text-xs" disabled={!anyRequestable || requestingAll}
+                                title="Email exhibitors who still have papers or trailer information missing">
+                                {requestingAll ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Mail className="h-3.5 w-3.5 mr-1.5" />}
+                                Request docs ▾
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            {[['health', 'Request health documents'], ['trailer', 'Request trailer information'], ['both', 'Request all documents (health + trailer)']].map(([k, label]) => (
+                                <DropdownMenuItem key={k} disabled={requestsByKind[k].length === 0}
+                                    onSelect={() => { setBulkKind(k); setConfirmRequestAll(true); }}>
+                                    {label} ({requestsByKind[k].length})
+                                </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 )}
                 <Button variant="outline" size="sm" className="h-8 text-xs" onClick={exportExcel} disabled={filtered.length === 0}>
                     <Download className="h-3.5 w-3.5 mr-1.5" /> Excel
@@ -1741,8 +1772,10 @@ const MasterListPanel = ({
                 onConfirm={sendRequestAll}
                 title={`Email ${requestables.length} ${requestables.length === 1 ? 'exhibitor' : 'exhibitors'}?`}
                 description={
-                    `Each one gets an email with a private link to upload a Health Certificate and a Coggins for their horses. `
-                    + `Only exhibitors who still have papers missing are included (${requestables.length} in the current list)`
+                    (bulkKind === 'trailer' ? 'Each one gets an email with a private link to enter their trailer plate and type. '
+                        : bulkKind === 'both' ? 'Each one gets one email asking for all documents: the missing health papers and the trailer information. '
+                        : 'Each one gets an email with a private link to upload a Health Certificate and a Coggins for their horses. ')
+                    + `Only exhibitors who still have this missing are included (${requestables.length} in the current list)`
                     + (noEmailMissing > 0 ? `; ${noEmailMissing} more cannot be emailed because they have no email on file.` : '.')
                 }
                 confirmText="Send emails"

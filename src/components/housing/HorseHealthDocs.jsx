@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { FileText, Download, Upload, Loader2, Trash2, Link2, Mail, Pencil, Plus, X, Truck, Check } from 'lucide-react';
+import { FileText, Download, Upload, Loader2, Trash2, Link2, Mail, Pencil, Plus, X, Truck, Check, ChevronDown } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -223,28 +224,11 @@ export const TrailerInfo = ({ trailer, requestedAt, onRequest, onSave, canEmail,
                     )}
                 </div>
             )}
-            {onRequest && !readOnly && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                    {!complete && (
-                        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" disabled={!!busy || !canEmail}
-                            title={canEmail ? 'Email this exhibitor a link to type their trailer plate and type' : 'No email on file for this exhibitor'} onClick={() => send('trailer')}>
-                            {busy === 'trailer' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mail className="h-3 w-3" />} Request trailer info
-                        </Button>
-                    )}
-                    {!complete && hasHealthMissing && (
-                        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" disabled={!!busy || !canEmail}
-                            title="One email that asks for the missing health papers AND the trailer information" onClick={() => send('both')}>
-                            {busy === 'both' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mail className="h-3 w-3" />} Request both
-                        </Button>
-                    )}
-                </div>
-            )}
-            {requestedAt && !complete && <p className="text-[10px] text-muted-foreground">Last requested {fmtRequested(requestedAt)}</p>}
         </div>
     );
 };
 
-export const HorseHealthDocs = ({ slots, showId, bookingId, secret, onEnsureSecret, onRequest, canEmail, requestedAt, horseDocs, onChange, onLog, onEditHorses, readOnly, kinds = getRequiredKinds() }) => {
+export const HorseHealthDocs = ({ slots, showId, bookingId, secret, onEnsureSecret, onRequest, onRequestKind, trailerSlot, trailerComplete, trailerRequestedAt, canEmail, requestedAt, horseDocs, onChange, onLog, onEditHorses, readOnly, kinds = getRequiredKinds() }) => {
     const { toast } = useToast();
     const [linking, setLinking] = useState(false);
     const [requesting, setRequesting] = useState(false);
@@ -294,10 +278,10 @@ export const HorseHealthDocs = ({ slots, showId, bookingId, secret, onEnsureSecr
     );
 
     const allDone = slots.length > 0 && slots.every((s) => kinds.every((k) => s[k.key]));
-    const sendRequest = async () => {
+    const sendRequest = async (kind) => {
         setRequesting(true);
         try {
-            const result = await onRequest();
+            const result = kind && onRequestKind ? await onRequestKind(kind) : await onRequest();
             const sentOne = (result?.sent || []).length > 0;
             toast({ title: sentOne ? 'Request sent' : 'Nothing was sent', description: describeRequestResult(result), variant: sentOne ? undefined : 'destructive' });
         } catch (e) {
@@ -336,15 +320,32 @@ export const HorseHealthDocs = ({ slots, showId, bookingId, secret, onEnsureSecr
                         <Plus className="h-3 w-3" /> Add horse
                     </Button>
                 ))}
+                {trailerSlot}
             </div>
         );
     }
     return (
         <div className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
-            {onRequest && !allDone && kinds.length > 0 && (
+            {onRequestKind ? (
+                !(allDone && trailerComplete) && (
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button type="button" size="sm" className="h-7 px-2 text-[11px] gap-1" disabled={requesting || !canEmail}
+                                title={canEmail ? 'Email this exhibitor a request' : 'No email on file for this exhibitor'}>
+                                {requesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mail className="h-3 w-3" />} Request docs <ChevronDown className="h-3 w-3" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start">
+                            <DropdownMenuItem disabled={allDone} onSelect={() => sendRequest('health')}>Request health documents</DropdownMenuItem>
+                            <DropdownMenuItem disabled={trailerComplete} onSelect={() => sendRequest('trailer')}>Request trailer information</DropdownMenuItem>
+                            <DropdownMenuItem disabled={allDone || trailerComplete} onSelect={() => sendRequest('both')}>Request all documents (health documents + trailer info)</DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                )
+            ) : onRequest && !allDone && kinds.length > 0 && (
                 <Button type="button" size="sm" className="h-7 px-2 text-[11px] gap-1" disabled={requesting || !canEmail}
-                    title={canEmail ? 'Email this exhibitor their upload link' : 'No email on file for this exhibitor'} onClick={sendRequest}>
+                    title={canEmail ? 'Email this exhibitor their upload link' : 'No email on file for this exhibitor'} onClick={() => sendRequest()}>
                     {requesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mail className="h-3 w-3" />} Request health docs
                 </Button>
             )}
@@ -354,9 +355,23 @@ export const HorseHealthDocs = ({ slots, showId, bookingId, secret, onEnsureSecr
                 </Button>
             )}
         </div>
-        {requestedAt && !allDone && (
-            <p className="text-[10px] text-muted-foreground">Last requested {fmtRequested(requestedAt)}</p>
-        )}
+        {(() => {
+            const h = requestedAt && !allDone ? requestedAt : '';
+            const t = onRequestKind && trailerRequestedAt && !trailerComplete ? trailerRequestedAt : '';
+            if (!h && !t) return null;
+            const same = h && t && fmtRequested(h) === fmtRequested(t);
+            return (
+                <div className="text-[10px] text-muted-foreground leading-tight">
+                    {same ? <p>Last requested {fmtRequested(h)}: health documents + trailer info (email sent to exhibitor)</p> : (
+                        <>
+                            {h && <p>Health documents last requested {fmtRequested(h)} (email sent to exhibitor)</p>}
+                            {t && <p>Trailer info last requested {fmtRequested(t)} (email sent to exhibitor)</p>}
+                        </>
+                    )}
+                </div>
+            );
+        })()}
+        {trailerSlot}
         <div className="rounded-md border bg-background max-h-80 overflow-auto">
             {(() => {
                 const cols = { gridTemplateColumns: `minmax(64px,1fr) repeat(${kinds.length}, 76px)` };
