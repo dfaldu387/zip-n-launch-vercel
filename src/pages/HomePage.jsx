@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { EventCard } from '@/components/events/EventCard';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Video, BookOpen, Calendar, ShieldCheck, Zap, ArrowRight, UploadCloud, Star, CheckCircle, FileText, ImageIcon } from 'lucide-react';
+import { Video, BookOpen, Calendar, ShieldCheck, Zap, ArrowRight, UploadCloud, Star, CheckCircle, FileText, ImageIcon, ClipboardList, Warehouse } from 'lucide-react';
 import { format, isAfter, isBefore, startOfDay, endOfDay, isSameMonth, isSameYear } from 'date-fns';
 import Navigation from '@/components/Navigation';
 import { Button } from '@/components/ui/button';
@@ -119,67 +119,105 @@ const HomePage = () => {
   };
   const backgroundImageUrl = branding?.background_url || mediaConfig.home_page?.url;
   
+  const heroCards = [
+    {
+      icon: BookOpen,
+      tag: 'For Management & Judges',
+      title: 'Pattern Book Builder',
+      text: 'Create, organize, and publish pattern books and official score sheets.',
+      cta: 'Build Pattern Books',
+      to: '/pattern-book-builder',
+    },
+    {
+      icon: ClipboardList,
+      tag: 'For Show Managers',
+      title: 'Horse Show Management',
+      text: 'Manage show schedules, live scoring, results, staffing, travel, and event financials.',
+      cta: 'Manage Your Horse Show',
+      to: '/horse-show-manager',
+    },
+    {
+      icon: Warehouse,
+      tag: 'For Housing & Grounds',
+      title: 'Housing & Grounds Management',
+      text: 'Manage stalling, RV reservations, supply sales, deliveries, and grounds operations.',
+      cta: 'Manage Housing & Grounds',
+      to: '/horse-show-manager/housing-grounds-manager',
+    },
+    {
+      icon: Star,
+      tag: 'For Pattern Designers',
+      title: 'Pattern Creator Program',
+      text: 'Share your expertise, creativity, and ability to design patterns with shows across the industry.',
+      cta: 'Share Your Patterns',
+      to: '/contributor-portal',
+    },
+  ];
+
   return (
-    <div 
-      style={backgroundImageUrl ? { backgroundImage: `url(${backgroundImageUrl})` } : undefined} 
-      className="bg-cover bg-fixed bg-center min-h-screen"
-    >
+    <div className="bg-background min-h-screen">
       <Navigation />
 
-      <main className="bg-background/80 backdrop-blur-sm">
-        <section className="py-16 sm:py-24 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-7xl mx-auto">
-            <div className="text-center mb-12">
-                <h1 className="text-4xl sm:text-5xl font-extrabold text-foreground tracking-tight">Professionally curated patterns for every class</h1>
-                <p className="mt-4 max-w-2xl mx-auto text-lg text-muted-foreground">Create association-compliant pattern books & score sheets</p>
+      <main>
+        {/* 1. HERO */}
+        <section className="relative overflow-hidden bg-background">
+          {backgroundImageUrl && (
+            <>
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-[380px] bg-cover bg-left"
+                style={{ backgroundImage: `url(${backgroundImageUrl})` }}
+              />
+              {/* Fade the photo into the page so the text stays easy to read */}
+              <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[380px] bg-gradient-to-r from-background/0 via-background/85 to-background" />
+              <div aria-hidden="true" className="absolute inset-x-0 top-[250px] h-[130px] bg-gradient-to-b from-transparent to-background" />
+            </>
+          )}
+
+          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16 pb-12">
+            <div className="lg:ml-[28%] text-center">
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold italic text-foreground tracking-tight leading-tight">
+                The{' '}
+                <span className="relative inline-block">
+                  All-in-One
+                  <svg viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true" className="absolute left-0 -bottom-2 w-full h-2 text-primary">
+                    <path d="M2 9 Q100 -2 198 6" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                  </svg>
+                </span>{' '}
+                Horse Show Management Platform
+              </h1>
+              <p className="mt-6 text-2xl sm:text-3xl font-extrabold italic text-primary">
+                Simplify Your Operations. Elevate Your Horse Shows.
+              </p>
+              <p className="mt-5 max-w-2xl mx-auto text-base sm:text-lg text-foreground/80">
+                Plan, run, and manage successful horse shows — from patterns and scoring to staff management,
+                stalling, supply sales, financial tracking, and venue operations. Everything you need, all in one connected platform.
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-                {/* The whole block used to be wrapped in a second <Link> to the
-                    same page as the button below it. That nests an <a> inside an
-                    <a>, which is invalid HTML — browsers recover from it however
-                    they like, and on touch the tap could land on either anchor.
-                    The button is the real call to action, so the outer link is
-                    gone and this block now matches its sibling on the right. */}
-                  <div className="space-y-6">
-                    <Badge variant="outline" className="text-primary border-primary">Management & Judges</Badge>
-                    <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground tracking-tight">Pattern Book Builder</h2>
-                    <p className="text-lg text-muted-foreground">Stop Formatting. Start Showing. Generate a pattern book in minutes.</p>
-                    <ul className="space-y-4">
-                        <li className="flex items-start gap-3"><ShieldCheck className="h-6 w-6 text-primary flex-shrink-0 mt-1" /><span className="text-muted-foreground">Automated pattern generation</span></li>
-                        <li className="flex items-start gap-3"><Zap className="h-6 w-6 text-primary flex-shrink-0 mt-1" /><span className="text-muted-foreground">Build better shows, faster</span></li>
-                        <li className="flex items-start gap-3"><FileText className="h-6 w-6 text-primary flex-shrink-0 mt-1" /><span className="text-muted-foreground">Score sheets populated</span></li>
-                    </ul>
-                    <Button asChild size="lg" className="bg-primary text-primary-foreground hover:bg-primary/90">
-                        <Link to="/pattern-book-builder">Pattern Book Builder <ArrowRight className="ml-2 h-5 w-5" /></Link>
+            <div className="mt-20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-0">
+              {heroCards.map((card, i) => {
+                const Icon = card.icon;
+                return (
+                  <div
+                    key={card.title}
+                    className={`flex flex-col items-center text-center px-0 lg:px-6 ${i > 0 ? 'lg:border-l lg:border-border' : ''}`}
+                  >
+                    <div className="flex items-center justify-center gap-3 flex-wrap">
+                      <Icon className="h-10 w-10 text-primary" strokeWidth={1.75} />
+                      <span className="text-xs font-semibold text-primary border border-primary/40 rounded-full px-3 py-1 bg-background/80">
+                        {card.tag}
+                      </span>
+                    </div>
+                    <h2 className="mt-4 text-2xl font-extrabold text-foreground leading-tight">{card.title}</h2>
+                    <p className="mt-3 text-sm sm:text-base text-foreground/80 flex-1">{card.text}</p>
+                    <Button asChild size="lg" className="mt-6 w-full rounded-full bg-primary text-primary-foreground hover:bg-primary/90 whitespace-nowrap px-4 text-sm xl:text-base">
+                      <Link to={card.to}>{card.cta} <ArrowRight className="ml-2 h-5 w-5" /></Link>
                     </Button>
                   </div>
-                <div className="space-y-6">
-                <Badge variant="outline" className="text-primary border-primary">For Designers</Badge>
-                <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground tracking-tight">Earn Creator Benefits & Share Your Expertise</h2>
-                <p className="text-lg text-muted-foreground">License your patterns now and earn valuable rewards.</p>
-                <ul className="space-y-4">
-                    <li className="flex items-start gap-3"><UploadCloud className="h-6 w-6 text-primary flex-shrink-0 mt-1" /><span className="text-muted-foreground">Upload original patterns and earn platform credits.</span></li>
-                    <li className="flex items-start gap-3"><Star className="h-6 w-6 text-primary flex-shrink-0 mt-1" /><span className="text-muted-foreground">Earn exclusive perks as a valued creator.</span></li>
-                    <li className="flex items-start gap-3"><CheckCircle className="h-6 w-6 text-primary flex-shrink-0 mt-1" /><span className="text-muted-foreground">Reach thousands of show organizers and riders.</span></li>
-                </ul>
-                <p className="text-sm text-muted-foreground">EquiPatterns reserves the <em>right</em> to review, approve, reject, or remove submissions at its discretion.</p>
-                <Button asChild size="lg" variant="default">
-                    <Link to="/contributor-portal">License Your Patterns <ArrowRight className="ml-2 h-5 w-5" /></Link>
-                </Button>
-                </div>
+                );
+              })}
             </div>
-          </div>
-        </section>
-
-        <section className="py-16 sm:py-24 px-4 sm:px-6 lg:px-8 bg-secondary/80">
-          <div className="max-w-7xl mx-auto text-center">
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-foreground tracking-tight">
-              Trusted by the Best in the Sport
-            </h2>
-            <p className="mt-4 max-w-2xl mx-auto text-lg text-muted-foreground">
-              Top riders, organizers, and judges rely on EquiPatterns for their events.
-            </p>
           </div>
         </section>
 
