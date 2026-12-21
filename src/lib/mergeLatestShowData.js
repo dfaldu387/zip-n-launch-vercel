@@ -4,12 +4,12 @@
 //
 // mergeLatestShowData() is applied right before the wizard writes: it keeps what the
 // wizard edited and takes the NEWEST value for everything another module owns.
-// (Housing & Grounds does the same thing by re-reading before every write.)
+// (Stalling & Grounds does the same thing by re-reading before every write.)
 
 // Keys the wizard pages never edit; other modules own them. Always taken from the
 // newest saved copy.
 export const FOREIGN_KEYS = [
-  'stallingService',   // Housing & Grounds: stalls, RV, bookings, payments
+  'stallingService',   // Stalling & Grounds: stalls, RV, bookings, payments
   'results',           // Results Entry
   'awardsManagement',  // Awards Management
   'staffSchedule',     // Employee / Arena Scheduling

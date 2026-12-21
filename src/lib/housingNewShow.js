@@ -21,7 +21,7 @@ export function validateShowDetails(d) {
     return errors;
 }
 
-// The projects row for a show started from Housing & Grounds. Same shape the
+// The projects row for a show started from Stalling & Grounds. Same shape the
 // Schedule Builder writes, so the show can be opened there later.
 export function buildNewShowRow({ details, userId, showNumber, id }) {
     const showName = String(details.showName).trim();

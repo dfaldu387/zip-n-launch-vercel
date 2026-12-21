@@ -36,7 +36,7 @@ export const SHOW_SECTION_TITLES = {
   results: 'Results Entry',
   awards: 'Awards Management',
   financials: 'Financials & Analytics',
-  housing: 'Housing & Grounds Manager',
+  housing: 'Stalling & Grounds Manager',
 };
 
 // Order used by the Manage Access section picker.

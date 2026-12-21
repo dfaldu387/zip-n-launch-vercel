@@ -38,13 +38,13 @@ const DatePickerField = ({ label, value, onChange, disabledBefore, error }) => (
     </div>
 );
 
-// First page of Housing & Grounds when no existing show is linked: just the
+// First page of Stalling & Grounds when no existing show is linked: just the
 // basic show details. Next creates the show and opens the housing setup.
 export const HousingShowDetailsStep = ({
     onCreate,
     isCreating,
     title = 'Show Details',
-    description = 'Enter the basic details of your event to start building housing and grounds. You can also link an existing show above instead.',
+    description = 'Enter the basic details of your event to start building stalling and grounds. You can also link an existing show above instead.',
 }) => {
     const [details, setDetails] = useState({ showName: '', startDate: '', endDate: '', venueName: '', venueAddress: '' });
     const [showErrors, setShowErrors] = useState(false);

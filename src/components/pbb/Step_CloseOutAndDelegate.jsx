@@ -1512,7 +1512,7 @@ export const Step_CloseOutAndDelegate = ({ formData, setFormData, stepNumber = 8
                     </Popover>
                 </div>
 
-                {/* 3.5 Public page — same editor and same data as Housing & Grounds Manager */}
+                {/* 3.5 Public page — same editor and same data as Stalling & Grounds Manager */}
                 <BookPublicPageSection
                     formData={formData}
                     setFormData={setFormData}

@@ -20,8 +20,8 @@ export const HousingTermsDialog = ({ open, isSaving, onApprove, onDecline }) => 
                 onInteractOutside={(e) => e.preventDefault()}
             >
                 <DialogHeader>
-                    <DialogTitle>Housing & Grounds Terms and Conditions</DialogTitle>
-                    <DialogDescription>Please read and approve before building your housing and grounds. You only need to do this once.</DialogDescription>
+                    <DialogTitle>Stalling & Grounds Terms and Conditions</DialogTitle>
+                    <DialogDescription>Please read and approve before building your stalling and grounds. You only need to do this once.</DialogDescription>
                 </DialogHeader>
                 <div className="max-h-[50vh] overflow-y-auto space-y-4 rounded-md border p-4 text-sm">
                     {HOUSING_TERMS_SECTIONS.map(s => (
@@ -34,7 +34,7 @@ export const HousingTermsDialog = ({ open, isSaving, onApprove, onDecline }) => 
                 <div className="flex items-start gap-2">
                     <Checkbox id="housing-terms-agree" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} />
                     <Label htmlFor="housing-terms-agree" className="text-sm leading-snug cursor-pointer">
-                        I have read and agree to the Housing & Grounds Terms and Conditions.
+                        I have read and agree to the Stalling & Grounds Terms and Conditions.
                     </Label>
                 </div>
                 <DialogFooter>

@@ -524,7 +524,7 @@ const ShowWorkspacePage = () => {
     {
       section: 'Facility Management',
       items: [
-        { key: 'housing', icon: Warehouse, title: 'Housing & Grounds Manager', description: 'Manage stalls, pens, RV hookups, camping, and support spaces.', to: `/horse-show-manager/housing-grounds-manager/${showId}`, color: 'sky' },
+        { key: 'housing', icon: Warehouse, title: 'Stalling & Grounds Manager', description: 'Manage stalls, pens, RV hookups, camping, and support spaces.', to: `/horse-show-manager/housing-grounds-manager/${showId}`, color: 'sky' },
       ],
     },
   ];

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { supabase } from '@/lib/supabaseClient';
+import { db as supabase } from '@/lib/scoringDb';
 import { isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { readCustomConfig, hasScoring, CUSTOM_MANEUVER_COUNT } from '@/lib/customManeuvers';
 

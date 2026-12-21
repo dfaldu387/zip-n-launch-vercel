@@ -117,7 +117,7 @@ const inferUnitType = (fee) =>
 const EditableFeeItem = ({ fee, onUpdate, onRemove, associations, allAssociationsData, editable = false }) => {
     const getAssociationName = (id) => allAssociationsData.find(a => a.id === id)?.name || id;
     // Housing-generated fees are normally read-only here. When `editable` is set
-    // (the "From Housing & Grounds" section), they can be edited and the changes are
+    // (the "From Stalling & Grounds" section), they can be edited and the changes are
     // written back to the inventory item so both pages stay in sync.
     const managed = fee.source === 'housing' && !editable;
 
@@ -126,7 +126,7 @@ const EditableFeeItem = ({ fee, onUpdate, onRemove, associations, allAssociation
             {managed && (
                 <div className="md:col-span-3 flex items-center gap-2 text-xs text-muted-foreground bg-muted/60 border rounded-md px-3 py-2">
                     <Building2 className="h-3.5 w-3.5 text-primary" />
-                    Synced from the <span className="font-medium">Housing &amp; Grounds Manager</span>. Edit the price and details there.
+                    Synced from the <span className="font-medium">Stalling &amp; Grounds Manager</span>. Edit the price and details there.
                 </div>
             )}
             <div className="space-y-1.5 md:col-span-3">
@@ -240,7 +240,7 @@ const SortableFeeItem = ({ fee, onUpdate, onRemove, associations, allAssociation
                                     {fee.name}
                                     {managed && (
                                         <span className="text-[10px] font-medium bg-primary/10 text-primary px-1.5 py-0.5 rounded inline-flex items-center gap-1">
-                                            <Building2 className="h-3 w-3" /> Housing &amp; Grounds
+                                            <Building2 className="h-3 w-3" /> Stalling &amp; Grounds
                                         </span>
                                     )}
                                 </span>
@@ -283,7 +283,7 @@ const SortableFeeItem = ({ fee, onUpdate, onRemove, associations, allAssociation
     );
 };
 
-// Read-only section for fees mirrored in from the Housing & Grounds Manager.
+// Read-only section for fees mirrored in from the Stalling & Grounds Manager.
 // Grouped separately (and not draggable/deletable) so it's obvious these are
 // managed on the other page and not typed here.
 const HousingSyncedFees = ({ fees, onUpdate, onRemove, associations, allAssociationsData }) => {
@@ -292,11 +292,11 @@ const HousingSyncedFees = ({ fees, onUpdate, onRemove, associations, allAssociat
         <Card className="bg-primary/5 border-primary/30">
             <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
-                    <Building2 className="h-5 w-5 text-primary" /> From Housing &amp; Grounds
+                    <Building2 className="h-5 w-5 text-primary" /> From Stalling &amp; Grounds
                     <span className="text-xs font-medium text-muted-foreground bg-muted px-2 py-1 rounded-full">{fees.length}</span>
                 </CardTitle>
                 <CardDescription className="text-xs">
-                    Stall, RV &amp; supply fees synced from the Housing &amp; Grounds Manager. Edits here sync back to that page automatically.
+                    Stall, RV &amp; supply fees synced from the Stalling &amp; Grounds Manager. Edits here sync back to that page automatically.
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -472,7 +472,7 @@ export const FeeStructureStep = ({ formData, setFormData }) => {
     const customSponsors = formData.customSponsors || [];
 
     const totalFeeRevenue = useMemo(() => fees.reduce((sum, f) => sum + (parseFloat(f.amount) || 0), 0), [fees]);
-    // Fees typed here vs. fees mirrored in from the Housing & Grounds Manager — shown
+    // Fees typed here vs. fees mirrored in from the Stalling & Grounds Manager — shown
     // in separate sections so it's clear which page is the source for each.
     const manualFees = useMemo(() => fees.filter(f => f.source !== 'housing'), [fees]);
     const housingFees = useMemo(() => fees.filter(f => f.source === 'housing'), [fees]);

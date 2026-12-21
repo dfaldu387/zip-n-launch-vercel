@@ -3,7 +3,7 @@ import { Loader2, Plus, Trash2, Check, CheckCircle2, Pencil } from 'lucide-react
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
-import { supabase } from '@/lib/supabaseClient';
+import { db as supabase, scoringHome } from '@/lib/scoringDb';
 import { nextWorkOrder, cleanBackNumber, formatScore, buildPlacings, setManeuverScore, addPenalty, removePenaltyOnce, sortPenaltyRules, penaltyMenuLabel, penaltyChipText } from '@/lib/scoringSheetInfo';
 import { tieGroups, manualStep } from '@/lib/manualTies';
 import TiebreakerBox, { useTiebreakers } from '@/components/scoring/TiebreakerBox';
@@ -158,7 +158,7 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
     toast({ title: 'Class completed', description: 'The placings are saved.' });
     // Auto-post (if the show has it on) before leaving, so the list shows the new state.
     await onCompleted?.();
-    navigate(`/horse-show-manager/scoring-portal/${showId}`);
+    navigate(scoringHome(showId));
   };
   const reopenClass = async () => {
     const { error } = await supabase.from('scoring_class_results').delete().eq('show_id', showId).eq('sheet_key', sheetKey);

@@ -47,6 +47,16 @@ export const canPostResults = (show, user, isSiteAdmin = false) => {
   return a.role === 'section_admin' && a.sections.some((k) => RESULTS_SECTIONS.includes(k));
 };
 
+// A Section Admin marked "View only" in Manage Access can open the Scoring Portal and read every
+// score, but cannot change scoring (the database refuses it too). The owner, Full Admins and site
+// admins are never view-only.
+export const isViewOnlyScoring = (show, user, isSiteAdmin = false) => {
+  if (isSiteAdmin) return false;
+  const a = getShowAccess(show, user);
+  if (a.role !== 'section_admin') return false;
+  return findMyAdminEntry(show, user)?.viewOnly === true;
+};
+
 const bookShowLink = (book) => {
   const pd = book?.project_data || {};
   return pd.linkedShowProjectId || pd.linkedProjectId || null;

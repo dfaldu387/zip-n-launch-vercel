@@ -4,8 +4,8 @@ export const HOUSING_TERMS_VERSION = 'placeholder-1';
 // Placeholder copy — the final legal text will replace these sections.
 export const HOUSING_TERMS_SECTIONS = [
     {
-        title: 'How Housing & Grounds works',
-        body: 'Housing & Grounds Manager lets you sell stalls, RV spots and supplies for your show and take bookings and payments online. [Final text to come.]',
+        title: 'How Stalling & Grounds works',
+        body: 'Stalling & Grounds Manager lets you sell stalls, RV spots and supplies for your show and take bookings and payments online. [Final text to come.]',
     },
     {
         title: 'Fees and payments',

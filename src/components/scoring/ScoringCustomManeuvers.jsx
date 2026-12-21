@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, Lock } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
-import { supabase } from '@/lib/supabaseClient';
+import { db as supabase } from '@/lib/scoringDb';
 import { readCustomConfig, hasScoring, CUSTOM_MANEUVER_COUNT } from '@/lib/customManeuvers';
 
 /**

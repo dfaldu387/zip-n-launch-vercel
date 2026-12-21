@@ -10,7 +10,7 @@ import BookPublicPageSection from '@/components/pbb/BookPublicPageSection';
 
 /**
  * Event & Public Branding Links, opened straight from the show page. It edits the same
- * saved record as Housing & Grounds Manager and the Pattern Book's last step.
+ * saved record as Stalling & Grounds Manager and the Pattern Book's last step.
  */
 const ShowPublicBrandingPage = () => {
   const { showId } = useParams();
@@ -48,7 +48,7 @@ const ShowPublicBrandingPage = () => {
             Event &amp; Public Branding Links
           </h1>
           <p className="mb-6 mt-1 text-sm text-muted-foreground">
-            What the public sees for this show. The same information appears in Housing &amp; Grounds Manager and the Pattern Book.
+            What the public sees for this show. The same information appears in Stalling &amp; Grounds Manager and the Pattern Book.
           </p>
           {isLoading ? (
             <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>

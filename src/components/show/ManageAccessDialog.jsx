@@ -128,7 +128,11 @@ const ManageAccessDialog = ({ show, open, onClose, onSaved, focusSection = null,
   };
 
   const handleSetRole = (email, role) => setPendingAdmins((prev) => prev.map((a) => (
-    sameEmail(a.email, email) ? { ...a, role, sections: role === 'full_admin' ? [] : a.sections } : a
+    sameEmail(a.email, email) ? { ...a, role, sections: role === 'full_admin' ? [] : a.sections, viewOnly: role === 'full_admin' ? false : !!a.viewOnly } : a
+  )));
+
+  const handleToggleViewOnly = (email) => setPendingAdmins((prev) => prev.map((a) => (
+    sameEmail(a.email, email) ? { ...a, viewOnly: !a.viewOnly } : a
   )));
 
   const handleToggleSection = (email, key) => setPendingAdmins((prev) => prev.map((a) => {
@@ -308,7 +312,7 @@ const ManageAccessDialog = ({ show, open, onClose, onSaved, focusSection = null,
                   {pendingAdmins.map((a) => {
                     const key = (a.email || '').toLowerCase();
                     const open = !!expanded[key];
-                    const summary = (isFull(a) ? 'Full Admin' : `Section Admin · ${(a.sections || []).length} section${(a.sections || []).length === 1 ? '' : 's'}`)
+                    const summary = (isFull(a) ? 'Full Admin' : `Section Admin · ${(a.sections || []).length} section${(a.sections || []).length === 1 ? '' : 's'}${a.viewOnly ? ' · View only' : ''}`)
                       + (a.invited && !a.user_id ? ' · Invited' : '');
                     return (
                     <div key={a.email} className="px-3 py-2 bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900 rounded-md">
@@ -356,6 +360,10 @@ const ManageAccessDialog = ({ show, open, onClose, onSaved, focusSection = null,
                               </button>
                             );
                           })}
+                          <label className="flex items-center gap-2 w-full mt-2 text-[11px] text-muted-foreground">
+                            <input type="checkbox" className="h-3.5 w-3.5" disabled={readOnly} checked={!!a.viewOnly} onChange={() => handleToggleViewOnly(a.email)} />
+                            <span><b>View only in the Scoring Portal</b> (can see all scores, cannot change them)</span>
+                          </label>
                           {(a.sections || []).length === 0 && (
                             <p className="text-[11px] text-amber-600 w-full mt-1">Pick at least one section, or they won't be able to access anything.</p>
                           )}

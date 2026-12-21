@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
@@ -26,7 +26,7 @@ const ScoringManualEntryPage = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useAuth();
-  const { isLoading, show, book, rows, canPost } = useShowScoringClasses(showId);
+  const { isLoading, show, book, rows, canPost, viewOnly } = useShowScoringClasses(showId);
   const qrId = params.get('qr');
   const [qr, setQr] = useState(null);
   const [qrLoaded, setQrLoaded] = useState(!qrId);
@@ -120,6 +120,7 @@ const ScoringManualEntryPage = () => {
   };
 
   if (!isLoading && show && !canPost) return <NoResultsAccess />;
+  if (viewOnly) return <Navigate to={`/horse-show-manager/scoring-portal/${showId}`} replace />;
 
   return (
     <>

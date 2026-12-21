@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Lock, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
-import { supabase } from '@/lib/supabaseClient';
+import { db as supabase } from '@/lib/scoringDb';
 import { TIEBREAK_CHOICES, DEFAULT_TIEBREAK_SLOTS, readTiebreakSlots, setTiebreakSlot, tiebreakSteps } from '@/lib/manualTies';
 
 /**

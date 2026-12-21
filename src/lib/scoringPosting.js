@@ -117,8 +117,9 @@ export const addMissingDayArena = async (showId, { rows, projectData }) => {
 };
 
 export const loadAutoPost = async (showId) => {
-  const { data, error } = await supabase.from('scoring_show_settings').select('auto_post').eq('show_id', String(showId)).maybeSingle();
-  return { ok: !error, on: !!data?.auto_post };
+  const { data, error } = await supabase.from('scoring_show_settings').select('auto_post, updated_at').eq('show_id', String(showId)).maybeSingle();
+  // since = when the setting was last saved: only classes finished after that are posted by themselves.
+  return { ok: !error, on: !!data?.auto_post, since: data?.updated_at || null };
 };
 
 export const saveAutoPost = (showId, on) => supabase.from('scoring_show_settings')
@@ -167,6 +168,31 @@ export const autoPostIfReady = async (showId, sheetKey, { rows, book, show }) =>
   } catch {
     return false;
   }
+};
+
+/**
+ * Classes the Scoring Portal should post by itself right now: every judge has sent something (state 'ready'),
+ * and the newest judge finished AFTER Auto-post was turned on (older finished classes need Mark Final, as before).
+ * Returns one row per class. `done` = already tried for this exact set of completions, so a failure is not retried in a loop.
+ */
+export const classesToAutoPost = (rows, completed, photoKeys, since, done) => {
+  const sinceMs = Date.parse(since || '');
+  if (!Number.isFinite(sinceMs)) return [];
+  const seen = new Set();
+  const out = [];
+  (rows || []).forEach((r) => {
+    const keys = classKeysOf(rows, r);
+    const sig = keys.join('^');
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    if (postState(keys, completed, photoKeys).state !== 'ready') return;
+    const newest = Math.max(...keys.map((k) => Date.parse(completed?.[k]?.completed_at || '') || 0));
+    if (!(newest > sinceMs)) return;
+    const tryKey = `${sig}@${newest}`;
+    if (done?.has(tryKey)) return;
+    out.push({ row: r, keys, tryKey });
+  });
+  return out;
 };
 
 /** The judge lines of Final classes that the database does not know about yet. */

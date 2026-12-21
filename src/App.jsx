@@ -95,6 +95,8 @@ const DeliveryLinePage = lazy(() => import('@/pages/DeliveryLinePage'));
 const NotifyLinkPage = lazy(() => import('@/pages/NotifyLinkPage'));
 const DeliverySheetPage = lazy(() => import('@/pages/DeliverySheetPage'));
 const HorseDocsUploadPage = lazy(() => import('@/pages/HorseDocsUploadPage'));
+const JudgeScoringPage = lazy(() => import('@/pages/JudgeScoringPage'));
+const JudgeSheetPage = lazy(() => import('@/pages/JudgeSheetPage'));
 const PublicShowsListPage = lazy(() => import('@/pages/PublicShowsListPage'));
 const CheckInPage = lazy(() => import('@/pages/CheckInPage'));
 const BookingStatusPage = lazy(() => import('@/pages/BookingStatusPage'));
@@ -206,6 +208,8 @@ function App() {
                   <Route path="/notify/:token" element={<NotifyLinkPage />} />
                   <Route path="/delivery-sheet/:token" element={<DeliverySheetPage />} />
                   <Route path="/horse-docs/:token" element={<HorseDocsUploadPage />} />
+                  <Route path="/judge-scoring/:token" element={<JudgeScoringPage />} />
+                  <Route path="/judge-scoring/:token/sheet" element={<JudgeSheetPage />} />
                   <Route path="/booking/:bookingId" element={<BookingStatusPage />} />
                   <Route path="/find-booking" element={<FindBookingPage />} />
 

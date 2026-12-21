@@ -10,7 +10,7 @@ import PublicPageEditor from '@/components/housing/PublicPageEditor';
 import EventQrCard from '@/components/housing/EventQrCard';
 import BookingLinkCard from '@/components/housing/BookingLinkCard';
 
-// The same public-page editor that Housing & Grounds Manager shows under "Event Branding &
+// The same public-page editor that Stalling & Grounds Manager shows under "Event Branding &
 // Public Links", placed on the last step of the Pattern Book Builder.
 //
 // Both places edit ONE record:
@@ -105,7 +105,7 @@ const BookPublicPageSection = ({ formData, setFormData, isReadOnly = false, stan
             </div>
             <p className="text-sm text-muted-foreground">
                 {isLinked
-                    ? 'This is the same public page as in Housing & Grounds Manager. A change made here shows there, and the other way round.'
+                    ? 'This is the same public page as in Stalling & Grounds Manager. A change made here shows there, and the other way round.'
                     : 'What the public sees on the event page: name, dates, tags, contacts, hotel and documents.'}
             </p>
             </>)}

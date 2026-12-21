@@ -1,4 +1,4 @@
-// Day-by-day totals for the Housing & Grounds Calendar view (Robert 2026-11-15):
+// Day-by-day totals for the Stalling & Grounds Calendar view (Robert 2026-11-15):
 // stalls used, RV spots used, horses on the grounds, and hay / shavings
 // pre-delivered — one row per day.
 //

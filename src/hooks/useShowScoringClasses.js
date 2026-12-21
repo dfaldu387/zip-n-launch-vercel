@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { buildScoringClasses, buildShowExtraScoringClasses } from '@/lib/scoringClasses';
 import { orderBySchedule } from '@/lib/resultsFromScoring';
-import { fetchBookForShow, canPostResults } from '@/lib/showAccess';
+import { fetchBookForShow, canPostResults, isViewOnlyScoring } from '@/lib/showAccess';
 
 // Same link the Patterns & Scoresheets page uses: the book that belongs to this show.
 const bookShowLink = (book) => {
@@ -49,5 +49,7 @@ export function useShowScoringClasses(showId) {
   }, [book, show]);
   // Only the owner and admins post results; everyone else gets a notice instead of the page.
   const canPost = canPostResults(show, user, isAdmin);
-  return { isLoading, show, book, rows, canPost };
+  // View-only: may look at everything but change nothing.
+  const viewOnly = isViewOnlyScoring(show, user, isAdmin);
+  return { isLoading, show, book, rows, canPost, viewOnly };
 }

@@ -138,10 +138,10 @@ const HomePage = () => {
     },
     {
       icon: Warehouse,
-      tag: 'For Housing & Grounds',
-      title: 'Housing & Grounds Management',
+      tag: 'For Stalling & Grounds',
+      title: 'Stalling & Grounds Management',
       text: 'Manage stalling, RV reservations, supply sales, deliveries, and grounds operations.',
-      cta: 'Manage Housing & Grounds',
+      cta: 'Manage Stalling & Grounds',
       to: '/horse-show-manager/housing-grounds-manager',
     },
     {

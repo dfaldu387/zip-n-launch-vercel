@@ -7,12 +7,13 @@ import Navigation from '@/components/Navigation';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import NoResultsAccess from '@/components/results/NoResultsAccess';
 import SectionAdminButton from '@/components/show/SectionAdminButton';
+import JudgeAccessPanel from '@/components/scoring/JudgeAccessPanel';
 import { formatSheetDate, formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { supabase } from '@/lib/supabaseClient';
 import { SHEET_TYPES, DEFAULT_SHEET_TYPE } from '@/lib/scoringSheetTypes';
 import { isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
-import { classKeysOf, postState, setClassPosted, loadAutoPost, saveAutoPost } from '@/lib/scoringPosting';
+import { classKeysOf, postState, setClassPosted, loadAutoPost, saveAutoPost, autoPostIfReady, classesToAutoPost } from '@/lib/scoringPosting';
 import { useToast } from '@/components/ui/use-toast';
 import { isManualResult, matchQrToRows } from '@/lib/manualResults';
 import { isRowFinal } from '@/lib/resultsJudges';
@@ -31,12 +32,13 @@ const readSaved = (key) => {
 const ShowScoringPortalPage = () => {
   const { showId } = useParams();
   const navigate = useNavigate();
-  const { isLoading, show, book, rows, canPost } = useShowScoringClasses(showId);
+  const { isLoading, show, book, rows, canPost, viewOnly } = useShowScoringClasses(showId);
   const { toast } = useToast();
   const [completed, setCompleted] = useState({});
   // Posting to the public Results page. postingReady stays false until the posting SQL has been run.
   const [postingReady, setPostingReady] = useState(false);
   const [autoPost, setAutoPost] = useState(false);
+  const [autoPostSince, setAutoPostSince] = useState(null);
   const [busyKey, setBusyKey] = useState(null);
   const [openKey, setOpenKey] = useState(null);
   const [completedLoaded, setCompletedLoaded] = useState(false);
@@ -49,6 +51,26 @@ const ShowScoringPortalPage = () => {
       setPhotoKeys([...new Set(keys)]);
     });
   }, [showId, rows]);
+  // Live progress: look again every 15 seconds (and when the tab is shown again), so a class a judge
+  // completes on their own tablet appears here without reloading.
+  useEffect(() => {
+    if (!completedLoaded || !showId) return undefined;
+    let cancelled = false;
+    const tick = async () => {
+      if (document.hidden) return;
+      const [done, posted] = await Promise.all([
+        supabase.from('scoring_class_results').select('sheet_key, results, completed_at').eq('show_id', showId),
+        supabase.from('scoring_class_results').select('sheet_key, posted_at').eq('show_id', showId),
+      ]);
+      if (cancelled || done.error || posted.error || !done.data) return;
+      const postedBy = Object.fromEntries((posted.data || []).map((d) => [d.sheet_key, d.posted_at]));
+      const next = Object.fromEntries(done.data.map((d) => [d.sheet_key, { ...d, posted_at: postedBy[d.sheet_key] || null }]));
+      setCompleted((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    const id = setInterval(tick, 15000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { cancelled = true; clearInterval(id); document.removeEventListener('visibilitychange', tick); };
+  }, [completedLoaded, showId]);
   const [typesLoaded, setTypesLoaded] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +84,7 @@ const ShowScoringPortalPage = () => {
       setCompleted(Object.fromEntries((data || []).map((d) => [d.sheet_key, { ...d, posted_at: postedBy[d.sheet_key] || null }])));
       setPostingReady(!posted.error && auto.ok);
       setAutoPost(auto.on);
+      setAutoPostSince(auto.since);
       setCompletedLoaded(true);
     })();
     return () => { cancelled = true; };
@@ -159,6 +182,7 @@ const ShowScoringPortalPage = () => {
   };
   const toggleAutoPost = async (on) => {
     setAutoPost(on);
+    if (on) setAutoPostSince(new Date().toISOString());
     const { error } = await saveAutoPost(showId, on);
     if (error) { setAutoPost(!on); toast({ title: 'Could not save the Auto-post setting', description: error.message, variant: 'destructive' }); return; }
     toast({
@@ -166,6 +190,26 @@ const ShowScoringPortalPage = () => {
       description: on ? 'Classes post by themselves when every judge is done. Classes already finished need Mark Final in Results Entry.' : 'Approve each class in Results Entry.',
     });
   };
+  // Auto-post for classes judges finish on their own tablets (or anywhere): when every judge of a class
+  // is done and Auto-post is on, post it from here. Only people who may post do this, never a view-only person.
+  const triedRef = useRef(new Set());
+  useEffect(() => {
+    if (!ready || !postingReady || !autoPost || viewOnly || !canPost) return;
+    const todo = classesToAutoPost(rows, completed, photoKeys, autoPostSince, triedRef.current);
+    if (todo.length === 0) return;
+    todo.forEach((t) => triedRef.current.add(t.tryKey));
+    (async () => {
+      for (const t of todo) {
+        const ok = await autoPostIfReady(showId, t.row.key, { rows, book, show });
+        if (!ok) continue;
+        const stamp = new Date().toISOString();
+        setCompleted((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, t.keys.includes(k) ? { ...v, posted_at: stamp } : v])));
+        toast({ title: 'Results posted automatically', description: `${t.row.disciplineName} · ${t.row.divisionName}` });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, postingReady, autoPost, autoPostSince, viewOnly, canPost, completed, rows, book, show, photoKeys]);
+
   const filteredRows = rows.filter((r) => {
     if (filters.status === 'alldone' && !allDone(r)) return false;
     if (filters.status === 'ready' && postOf(r).state !== 'ready') return false;
@@ -186,7 +230,8 @@ const ShowScoringPortalPage = () => {
     : `/horse-show-manager/patterns-scoresheets/${showId}`);
   const open = (r) => {
     rememberPlace(r);
-    navigate(`/horse-show-manager/scoring-portal/${showId}/sheet?key=${encodeURIComponent(r.key)}`);
+    // A view-only person opens the read-only class sheet, never the one that changes scores.
+    navigate(`/horse-show-manager/scoring-portal/${showId}/${viewOnly ? 'class-sheet' : 'sheet'}?key=${encodeURIComponent(r.key)}`);
   };
 
   if (!isLoading && show && !canPost) return <NoResultsAccess />;
@@ -212,7 +257,15 @@ const ShowScoringPortalPage = () => {
             {show?.project_name} · {rows.length} score sheet{rows.length === 1 ? '' : 's'} (one per class and judge). Click a row to open it.
           </p>
 
-          {postingReady && rows.length > 0 && (
+          {viewOnly && (
+            <p className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100">
+              <b>View only.</b> You can see every class and score. You cannot change anything.
+            </p>
+          )}
+
+          {rows.length > 0 && !viewOnly && <JudgeAccessPanel showId={showId} rows={rows} book={book} />}
+
+          {postingReady && rows.length > 0 && !viewOnly && (
             <label className="mb-4 flex w-fit cursor-pointer items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
               <input type="checkbox" className="h-4 w-4" checked={autoPost} onChange={(e) => toggleAutoPost(e.target.checked)} />
               <span className="font-medium">Auto-post results when all judges are done</span>
@@ -316,7 +369,7 @@ const ShowScoringPortalPage = () => {
                               </button>
                             ) : <span className="text-xs text-muted-foreground">Not completed</span>}
                             {/* Typed from the paper sheet. Live-scored lines are changed on their own sheet. */}
-                            {isRowFinal(show?.project_data, r) ? <span className="mt-1 block text-xs font-semibold text-emerald-700">Final</span> : (!done || isManualResult(done)) && (
+                            {isRowFinal(show?.project_data, r) ? <span className="mt-1 block text-xs font-semibold text-emerald-700">Final</span> : (!done || isManualResult(done)) && !viewOnly && (
                               <button
                                 type="button"
                                 className="mt-1 block text-xs font-medium text-primary underline"
@@ -348,6 +401,11 @@ const ShowScoringPortalPage = () => {
                             <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
                               {(() => {
                                 const ps = postOf(r);
+                                if (viewOnly) {
+                                  return ps.state === 'posted'
+                                    ? <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-900/60 dark:text-sky-100"><Globe className="h-3.5 w-3.5" /> Posted</span>
+                                    : <span className="text-xs text-muted-foreground">{ps.state === 'ready' ? 'Ready to post' : 'Waiting for judges'}</span>;
+                                }
                                 if (r.scheduleItemId) {
                                   if (ps.state === 'posted') {
                                     return <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-900/60 dark:text-sky-100"><Globe className="h-3.5 w-3.5" /> Posted</span>;

@@ -115,7 +115,7 @@ const EventPagePublishCard = ({ pd, onChange, showId, status, className }) => {
                         live={published}
                     />
                     <StatusRow
-                        label="Housing & Grounds Manager"
+                        label="Stalling & Grounds Manager"
                         note="Book Stalls, RV & Supplies and Order Hay & Shavings buttons. Set with the status bar at the top of Booking & Stall Management."
                         live={housingLive}
                         offText="Draft / Locked"

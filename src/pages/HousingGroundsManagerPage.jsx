@@ -8435,7 +8435,7 @@ const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUp
                 onConfirm={() => { setConfirmPublish(false); setPublishStatus('published'); }}
                 title="Publish to the event page?"
                 description={<>
-                    This makes Housing & Grounds for "{show.project_name || 'this show'}" live on the public Events page — anyone can view it and book stalls. You can switch back to Draft to take it down.
+                    This makes Stalling & Grounds for "{show.project_name || 'this show'}" live on the public Events page — anyone can view it and book stalls. You can switch back to Draft to take it down.
                     <br /><br />
                     Ready to go: {stallFeeCount} stall fee{stallFeeCount === 1 ? '' : 's'} set up · Billing: {BILLING_MODE_LABELS[billingMode] || billingMode}.
                 </>}
@@ -8458,8 +8458,8 @@ const StallingDashboard = ({ show, onSave, isSaving, onUpdateBookingStatus, onUp
     );
 };
 
-// ── Fee sync (Housing & Grounds → Fee Structure) ──
-// Housing & Grounds is the source of truth for the three physical fee categories
+// ── Fee sync (Stalling & Grounds → Fee Structure) ──
+// Stalling & Grounds is the source of truth for the three physical fee categories
 // (stalls, RV, supplies). On every save we regenerate matching entries for the Fee
 // Structure list. Each generated fee is tagged source:'housing' with a stable id
 // (housing-<itemId>) so we can replace them without ever touching the fees an
@@ -8983,7 +8983,7 @@ const HousingGroundsManagerPage = () => {
             if (error) throw error;
             setShows(prev => [created, ...prev]);
             setSelectedShow(created);
-            toast({ title: 'Show created', description: `${created.project_name} is ready for housing and grounds setup.` });
+            toast({ title: 'Show created', description: `${created.project_name} is ready for stalling and grounds setup.` });
         } catch (error) {
             toast({ title: 'Could not create show', description: error.message, variant: 'destructive' });
         } finally {
@@ -9050,7 +9050,7 @@ const HousingGroundsManagerPage = () => {
                     },
                 };
             });
-            if (!silent) toast({ title: 'Housing & Grounds Saved', description: 'All housing, grounds, and booking data saved successfully.' });
+            if (!silent) toast({ title: 'Stalling & Grounds Saved', description: 'All stalling, grounds, and booking data saved successfully.' });
         } catch (error) {
             toast({ title: 'Error saving', description: error.message, variant: 'destructive' });
         } finally {
@@ -9068,11 +9068,11 @@ const HousingGroundsManagerPage = () => {
 
     return (
         <>
-            <Helmet><title>Housing & Grounds Manager - Horse Show Manager</title></Helmet>
+            <Helmet><title>Stalling & Grounds Manager - Horse Show Manager</title></Helmet>
             <div className="min-h-screen bg-background">
                 <Navigation />
                 <main className="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-                    <PageHeader title="Housing & Grounds Manager" subtitle={selectedShow?.project_name} backTo={showId ? `/horse-show-manager/show/${showId}` : '/horse-show-manager'} />
+                    <PageHeader title="Stalling & Grounds Manager" subtitle={selectedShow?.project_name} backTo={showId ? `/horse-show-manager/show/${showId}` : '/horse-show-manager'} />
 
                     {selectedShow && <div ref={setSectionSelectMount} className="mb-4" />}
 
@@ -9087,7 +9087,7 @@ const HousingGroundsManagerPage = () => {
                                     const show = shows.find(s => s.id === projectId);
                                     if (show) setSelectedShow(show);
                                 }}
-                                description="Link to an existing show to manage its housing and grounds."
+                                description="Link to an existing show to manage its stalling and grounds."
                             />
                         </div>
                     )}

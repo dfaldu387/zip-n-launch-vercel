@@ -201,18 +201,18 @@ const EventDetailPage = () => {
           const mergedProjectData = {
             ...projectDataObj,
             publicationDate: patternPd.publicationDate || projectDataObj.publicationDate,
-            // Public-page settings are saved from Housing & Grounds Manager, so prefer that record.
+            // Public-page settings are saved from Stalling & Grounds Manager, so prefer that record.
             // A pattern book saves its public page on the show it is linked to, or on
             // itself when it has no show — so fall back to any matching record.
             publicPage: housingRec?.project_data?.publicPage
               || records.find((r) => r.id === primaryLinkedId)?.project_data?.publicPage
               || projectDataObj.publicPage
               || records.find((r) => r.project_data?.publicPage)?.project_data?.publicPage,
-            // The cover image is also set from Housing & Grounds Manager.
+            // The cover image is also set from Stalling & Grounds Manager.
             coverImageUrl: housingRec?.project_data?.coverImageUrl
               || projectDataObj.coverImageUrl
               || records.find((r) => r.project_data?.coverImageUrl)?.project_data?.coverImageUrl,
-            // The show time zone is also set from Housing & Grounds Manager.
+            // The show time zone is also set from Stalling & Grounds Manager.
             showTimeZone: housingRec?.project_data?.showTimeZone
               || projectDataObj.showTimeZone
               || records.find((r) => r.project_data?.showTimeZone)?.project_data?.showTimeZone,

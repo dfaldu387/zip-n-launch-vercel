@@ -110,7 +110,7 @@ const EventsPage = () => {
         }));
 
         // Also surface organizer projects that have been published — either their
-        // Housing & Grounds (a 'show') or their Pattern Book — so the public can find
+        // Stalling & Grounds (a 'show') or their Pattern Book — so the public can find
         // and use them straight from the Events page (Option B — no separate events row).
         // Fetched through an RPC rather than the table: reading projects directly
         // sent a signed-out visitor every show's whole record — exhibitor bookings

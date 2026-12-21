@@ -4,7 +4,7 @@ import { Loader2, Plus, CheckCircle2, Trash2, Ban, Check, Pencil, ChevronDown, T
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
-import { supabase } from '@/lib/supabaseClient';
+import { db as supabase, scoringHome } from '@/lib/scoringDb';
 import { nextWorkOrder, cleanBackNumber, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { parseTime, formatTime, rankByTime, penaltySeconds, runoffOf, runoffTotal, runoffPenaltySeconds, runoffDone, tieBrokenByHand } from '@/lib/scoringTime';
@@ -492,7 +492,7 @@ const ScoringTimeBoard = ({ showId, sheetKey, rules, onCompleted }) => {
     toast({ title: 'Class completed', description: 'The placings are saved.' });
     // Auto-post (if the show has it on) before leaving, so the list shows the new state.
     await onCompleted?.();
-    navigate(`/horse-show-manager/scoring-portal/${showId}`);
+    navigate(scoringHome(showId));
   };
 
   const reopenClass = async () => {

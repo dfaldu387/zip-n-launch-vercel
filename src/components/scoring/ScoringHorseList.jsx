@@ -4,7 +4,7 @@ import { Loader2, Plus, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
-import { supabase } from '@/lib/supabaseClient';
+import { db as supabase, scoringHome } from '@/lib/scoringDb';
 import { tieGroups, manualStep } from '@/lib/manualTies';
 import TiebreakerBox, { useTiebreakers } from '@/components/scoring/TiebreakerBox';
 import ManualTiePanel from '@/components/scoring/ManualTiePanel';
@@ -162,7 +162,7 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers, onCo
     toast({ title: 'Class completed', description: 'The placings are saved.' });
     // Auto-post (if the show has it on) before leaving, so the list shows the new state.
     await onCompleted?.();
-    navigate(`/horse-show-manager/scoring-portal/${showId}`);
+    navigate(scoringHome(showId));
   };
 
   const reopenClass = async () => {

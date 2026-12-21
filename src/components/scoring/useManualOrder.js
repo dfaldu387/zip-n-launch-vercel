@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { db as supabase } from '@/lib/scoringDb';
 import { useToast } from '@/components/ui/use-toast';
 
 /**

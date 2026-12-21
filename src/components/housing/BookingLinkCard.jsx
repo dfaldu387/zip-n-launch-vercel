@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 
-// The public booking link, shown in Housing & Grounds Manager and on the
+// The public booking link, shown in Stalling & Grounds Manager and on the
 // Event & Public Branding page.
 const BookingLinkCard = ({ show }) => {
     const { toast } = useToast();
@@ -32,7 +32,7 @@ const BookingLinkCard = ({ show }) => {
             <Card className="mb-6 border-dashed">
                 <CardContent className="py-4 text-sm text-muted-foreground flex items-center gap-2">
                     <AlertCircle className="h-4 w-4" />
-                    Add barns, RV areas, or supplies in Housing &amp; Grounds Manager — then your exhibitors can reserve online.
+                    Add barns, RV areas, or supplies in Stalling &amp; Grounds Manager — then your exhibitors can reserve online.
                 </CardContent>
             </Card>
         );

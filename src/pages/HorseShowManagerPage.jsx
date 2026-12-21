@@ -140,11 +140,11 @@ const sections = [
   },
 ];
 
-// Housing & Grounds, Pattern Book Builder and Public Status work across ALL your
+// Stalling & Grounds, Pattern Book Builder and Public Status work across ALL your
 // shows, so they sit below the three tool cards as their own links. Book Stalls and
-// My Booking are managed inside Housing & Grounds, so they no longer have a link here.
+// My Booking are managed inside Stalling & Grounds, so they no longer have a link here.
 const quickLinks = [
-  { icon: Building2, title: 'Housing & Grounds Manager', description: 'Stalls, RV spots, supplies and bookings', link: '/horse-show-manager/housing-grounds-manager' },
+  { icon: Building2, title: 'Stalling & Grounds Manager', description: 'Stalls, RV spots, supplies and bookings', link: '/horse-show-manager/housing-grounds-manager' },
   { icon: BookOpen, title: 'Pattern Book Builder', description: 'Build and manage your pattern books', link: '/pattern-book-builder' },
   { icon: Globe, title: 'Public Status — All Shows', description: 'See which shows are open for public booking', link: '/horse-show-manager/public-status' },
 ];

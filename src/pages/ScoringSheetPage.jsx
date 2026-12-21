@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
-import { supabase } from '@/lib/supabaseClient';
+import { db as supabase } from '@/lib/scoringDb';
 import ScoringHorseList from '@/components/scoring/ScoringHorseList';
 import ScoringNotesBoard from '@/components/scoring/ScoringNotesBoard';
 import ScoringTimeBoard from '@/components/scoring/ScoringTimeBoard';
@@ -29,11 +29,17 @@ import { formatSheetDate, formatScore, SAMPLE_MANEUVERS, DEFAULT_RULES } from '@
  * One judge's score sheet for one class. Step 3a: the header and the rules it will
  * score with. Horses and score entry come in the next steps.
  */
-const ScoringSheetPage = () => {
-  const { showId } = useParams();
+const ScoringSheetPage = ({ judgeContext = null }) => {
+  const { showId: routeShowId } = useParams();
+  // On a judge's own page (private link) the show, sheet and pattern come ready-made.
+  const showId = judgeContext?.showId || routeShowId;
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { isLoading, show, book, rows, canPost } = useShowScoringClasses(showId);
+  const loaded = useShowScoringClasses(judgeContext ? null : showId);
+  const { rows, canPost, viewOnly } = loaded;
+  const isLoading = judgeContext ? false : loaded.isLoading;
+  const show = judgeContext ? { project_name: judgeContext.showName, project_data: {} } : loaded.show;
+  const book = judgeContext ? null : loaded.book;
   const [rules, setRules] = useState(null);
   // Real steps of the pattern chosen for this class (D4). null = none found, keep the sample list.
   const [patternSteps, setPatternSteps] = useState(null);
@@ -44,15 +50,15 @@ const ScoringSheetPage = () => {
   // Results typed from paper: the live board must not save over them.
   const [typedKey, setTypedKey] = useState(null);
 
-  const sheet = useMemo(() => rows.find((r) => r.key === params.get('key')) || null, [rows, params]);
+  const sheet = useMemo(() => (judgeContext ? judgeContext.sheet : rows.find((r) => r.key === params.get('key')) || null), [rows, params, judgeContext]);
   // Custom pattern classes: columns are numbers, set once for all judges of the class.
-  const isCustom = !!sheet && !!book?.project_data && isCustomPatternRow(book.project_data, sheet);
-  const classSheetKeys = useMemo(() => (sheet ? rows.filter((r) => (
+  const isCustom = judgeContext ? !!sheet?.isCustom : (!!sheet && !!book?.project_data && isCustomPatternRow(book.project_data, sheet));
+  const classSheetKeys = useMemo(() => (judgeContext ? (sheet ? [sheet.key] : []) : sheet ? rows.filter((r) => (
     r.associationId === sheet.associationId && r.disciplineName === sheet.disciplineName
     && r.divisionName === sheet.divisionName && (r.goNumber || 0) === (sheet.goNumber || 0)
   )).map((r) => r.key) : []), [rows, sheet]);
   // After a judge completes the class: post it if the show has Auto-post on and every judge is done.
-  const afterComplete = () => (sheet ? autoPostIfReady(showId, sheet.key, { rows, book, show }) : null);
+  const afterComplete = () => (sheet && !judgeContext ? autoPostIfReady(showId, sheet.key, { rows, book, show }) : null);
   const [custom, setCustom] = useState({ ready: false, config: null, locked: false, error: null });
   const classKeysText = classSheetKeys.join('^');
   useEffect(() => {
@@ -71,7 +77,7 @@ const ScoringSheetPage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showId, sheet?.key, isCustom, classKeysText]);
   const onCustomChanged = useCallback((config) => setCustom((c) => ({ ...c, config })), []);
-  const back = () => navigate(`/horse-show-manager/scoring-portal/${showId}`);
+  const back = () => navigate(judgeContext ? judgeContext.homePath : `/horse-show-manager/scoring-portal/${showId}`);
 
   // Rules come from Scoring Manager (one row per discipline).
   useEffect(() => {
@@ -109,6 +115,7 @@ const ScoringSheetPage = () => {
   }, [sheet?.key, sheet?.disciplineId, sheet?.associationId, sheet?.disciplineName]);
 
   useEffect(() => {
+    if (judgeContext) { setPatternSteps(Array.isArray(sheet?.patternSteps) ? sheet.patternSteps : null); return undefined; }
     if (!sheet?.key || !book?.project_data) { setPatternSteps(null); return undefined; }
     let cancelled = false;
     maneuversForRow(supabase, book.project_data, sheet).then((steps) => { if (!cancelled) setPatternSteps(steps); });
@@ -153,17 +160,19 @@ const ScoringSheetPage = () => {
   const generalBase = isCustom ? customColumns(custom.config) : (patternSteps || SAMPLE_MANEUVERS);
   const sheetManeuvers = finalOn ? [...generalBase, effective.final_maneuver.label] : generalBase;
 
-  if (!isLoading && show && !canPost) return <NoResultsAccess />;
+  if (!judgeContext && !isLoading && show && !canPost) return <NoResultsAccess />;
+  // A view-only person never gets the sheet that changes scores: send them to the read-only one.
+  if (!judgeContext && viewOnly) return <Navigate to={`/horse-show-manager/scoring-portal/${showId}/class-sheet?key=${encodeURIComponent(params.get('key') || '')}`} replace />;
 
   return (
     <>
       <Helmet><title>{show?.project_name || 'Show'} - Score Sheet</title></Helmet>
       <div className="h-[100dvh] overflow-y-auto bg-background">
-        <Navigation />
+        {!judgeContext && <Navigation />}
         <div className="mx-auto max-w-7xl px-4 py-4">
           <Button variant="ghost" size="sm" className="-ml-2 mb-2 text-muted-foreground" onClick={back}>
             <ArrowLeft className="mr-1.5 h-4 w-4" />
-            All score sheets
+            {judgeContext ? 'My classes' : 'All score sheets'}
           </Button>
 
           {isLoading || rulesLoading ? (
@@ -184,7 +193,7 @@ const ScoringSheetPage = () => {
                   <span><b>Type:</b> {SHEET_TYPES[sheetType].label}</span>
                   {sheetType === 'general' && <span><b>Starting score:</b> {formatScore(effective.starting_score)}</span>}
                 </div>
-                <ScoringPatternPreview sheet={sheet} bookData={book?.project_data} />
+                <ScoringPatternPreview sheet={sheet} bookData={book?.project_data} readyPreview={judgeContext ? sheet.preview : null} />
                 {usingDefaults && sheetType === 'general' && (
                   <p className="mt-3 rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">
                     No scoring rules are set for this discipline yet, so the default starting score of 70 is shown.
@@ -193,16 +202,16 @@ const ScoringSheetPage = () => {
                 )}
               </div>
 
-              {isRowFinal(show?.project_data, sheet) ? (
+              {(judgeContext ? !!sheet.locked : isRowFinal(show?.project_data, sheet)) ? (
                 <div className="rounded-lg border bg-amber-50 p-4 text-sm text-amber-900">
-                  <p>This class is marked Final in Results Entry, so scores cannot be changed. Reopen it there first.</p>
-                  <Button size="sm" className="mt-3" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}/class-sheet?key=${encodeURIComponent(sheet.key)}`)}>View score sheet</Button>
+                  <p>{judgeContext ? 'This class is Final, so scores cannot be changed. Ask the show office to reopen it.' : 'This class is marked Final in Results Entry, so scores cannot be changed. Reopen it there first.'}</p>
+                  {!judgeContext && <Button size="sm" className="mt-3" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}/class-sheet?key=${encodeURIComponent(sheet.key)}`)}>View score sheet</Button>}
                 </div>
               ) : typedKey === sheet.key ? (
                 <div className="rounded-lg border bg-amber-50 p-4 text-sm text-amber-900">
                   <p>The results for this judge were typed from the paper score sheet. Live scoring replaces them when you complete the class.</p>
-                  <Button size="sm" className="mt-3" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}/enter?key=${encodeURIComponent(sheet.key)}`)}>Edit typed results</Button>
-                  <Button size="sm" variant="outline" className="ml-2 mt-3" onClick={() => setTypedKey(null)}>Score live instead</Button>
+                  {!judgeContext && <Button size="sm" className="mt-3" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}/enter?key=${encodeURIComponent(sheet.key)}`)}>Edit typed results</Button>}
+                  {!judgeContext && <Button size="sm" variant="outline" className="ml-2 mt-3" onClick={() => setTypedKey(null)}>Score live instead</Button>}
                 </div>
               ) : sheetType === 'general' && isCustom ? (
                 !custom.ready ? (
@@ -212,8 +221,8 @@ const ScoringSheetPage = () => {
                 ) : (
                   <>
                     <p className="mb-2 text-xs"><span className="mr-2 rounded bg-violet-100 px-2 py-0.5 font-semibold text-violet-900">Custom</span>This class uses a custom pattern, so the maneuvers are numbered.</p>
-                    <ScoringCustomManeuvers showId={showId} sheetKeys={classSheetKeys} config={custom.config} locked={custom.locked} onChanged={onCustomChanged} />
-                    <ScoringDuplicateDialog showId={showId} sheet={sheet} rows={rows} bookData={book?.project_data} />
+                    <ScoringCustomManeuvers showId={showId} sheetKeys={classSheetKeys} config={custom.config} locked={custom.locked || !!judgeContext} onChanged={onCustomChanged} />
+                    {!judgeContext && <ScoringDuplicateDialog showId={showId} sheet={sheet} rows={rows} bookData={book?.project_data} />}
                     <ScoringHorseList showId={showId} sheetKey={sheet.key} onCompleted={afterComplete} rules={effective} maneuvers={sheetManeuvers} ownNumbers />
                   </>
                 )

@@ -170,7 +170,7 @@ export default function PublicShowStatusPage() {
                                         </td>
                                         <td className="px-4 py-3">
                                             <ModuleStatusBadge status={r.housingStatus} moduleKey="housing" readOnly
-                                                readOnlyReason="Change this on the Housing & Grounds Manager page for this show." />
+                                                readOnlyReason="Change this on the Stalling & Grounds Manager page for this show." />
                                         </td>
                                         <td className="px-4 py-3 text-xs">
                                             {r.chartPublic
