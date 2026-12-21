@@ -78,6 +78,15 @@ export const sectionKeyForPath = (pathname = '') => {
   return hit ? hit[1] : null;
 };
 
+// The dashboard's buckets and the tools in each, in default order. Mirrors the `modules`
+// list in ShowWorkspacePage.jsx; the top menu uses it to follow the user's dashboard order.
+export const DASHBOARD_BUCKETS = [
+  { name: 'Show Setup', keys: ['editWizard', 'patternBook', 'feeStructure', 'showStructure'] },
+  { name: 'Employee Management', keys: ['budgeting', 'employeeScheduling', 'contracts', 'employeeReports'] },
+  { name: 'Show Management', keys: ['patternsScoresheets', 'scoringPortal', 'results', 'awards', 'equipment', 'financials', 'publicBranding'] },
+  { name: 'Facility Management', keys: ['housing'] },
+];
+
 /** May someone scoped to `sections` open the page of `sectionKey`? */
 export const sectionAllowed = (sectionKey, sections = []) => {
   if (!sectionKey) return true;

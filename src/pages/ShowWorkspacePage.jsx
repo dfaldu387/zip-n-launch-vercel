@@ -13,8 +13,16 @@ import {
   CalendarDays, FileText, FileBarChart, DollarSign, LayoutGrid, Building2,
   Radio, Award, Edit, ChevronRight, Users, ClipboardList,
   BarChart3, Warehouse, Check, Lock, Circle, ChevronDown, BookOpen,
-  Download, Unlock, ShieldAlert, Link2, Plus, Globe,
+  Download, Unlock, ShieldAlert, Link2, Plus, Globe, MoreHorizontal, SlidersHorizontal, EyeOff, Star, ArrowUp, ArrowDown,
 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Checkbox } from '@/components/ui/checkbox';
+import { emptyPrefs, toggleAdded, toggleFavorite, moveTool, moveBucket, orderTools, orderBuckets, loadDashboardPrefs, saveDashboardPrefs } from '@/lib/dashboardPrefs';
 import {
   Dialog,
   DialogContent,
@@ -44,7 +52,7 @@ import {
 
 /* ── Module card ── */
 
-const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue', status, statusReadOnly, statusReadOnlyReason, moduleKey, onStatusChange, comingSoon, isShowLocked, isSectionLocked, noStatus, needsReview, adminCount, onOpenAdmins }) => {
+const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue', status, statusReadOnly, statusReadOnlyReason, moduleKey, onStatusChange, comingSoon, isShowLocked, isSectionLocked, noStatus, needsReview, adminCount, onOpenAdmins, onRemoveFromDashboard, isFavorite, onToggleFavorite, onMoveUp, onMoveDown }) => {
   const { toast } = useToast();
   const colorMap = {
     blue: 'bg-blue-100 dark:bg-blue-950/40 text-blue-600',
@@ -99,6 +107,7 @@ const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue
         isClickable ? 'cursor-pointer hover:border-blue-300 hover:shadow-sm' : 'cursor-not-allowed',
         comingSoon && 'hover:border-amber-300 cursor-pointer',
         borderClass,
+        isFavorite && 'border-green-500 ring-1 ring-green-500/40',
         isShowLocked && !comingSoon && 'opacity-75',
         isSectionLocked && !comingSoon && 'opacity-50 grayscale-[40%]',
       )}>
@@ -107,6 +116,7 @@ const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue
         </div>
         <div className="min-w-0 flex-1 flex items-center gap-x-3 gap-y-0.5 flex-wrap sm:flex-nowrap">
           <h3 className="font-semibold text-sm text-foreground shrink-0">{title}</h3>
+          {isFavorite && <Star className="h-3.5 w-3.5 shrink-0 fill-green-500 text-green-500" aria-label="Favorite" />}
           <p className="hidden md:block min-w-0 flex-1 truncate text-xs text-muted-foreground" title={description}>{description}</p>
           {needsReview && (
             <Badge variant="outline" className="text-xs bg-amber-50 text-amber-800 border-amber-300 shrink-0">Needs review: does not match the Schedule</Badge>
@@ -133,6 +143,41 @@ const ModuleCard = ({ icon: Icon, title, description, to, onClick, color = 'blue
               readOnly={statusReadOnly}
               readOnlyReason={statusReadOnlyReason}
             />
+          )}
+          {onRemoveFromDashboard && (
+            // Personal view setting, so it stays usable on a locked show.
+            // Menu events are stopped so they never open the card's link.
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`Options for ${title}`}
+                  title="Dashboard options"
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                <DropdownMenuItem onSelect={() => onToggleFavorite()}>
+                  <Star className={cn('mr-2 h-4 w-4', isFavorite && 'fill-green-500 text-green-500')} />
+                  {isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!onMoveUp} onSelect={() => onMoveUp?.()}>
+                  <ArrowUp className="mr-2 h-4 w-4" />
+                  Move up
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!onMoveDown} onSelect={() => onMoveDown?.()}>
+                  <ArrowDown className="mr-2 h-4 w-4" />
+                  Move down
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onRemoveFromDashboard()}>
+                  <EyeOff className="mr-2 h-4 w-4" />
+                  Remove from dashboard
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <ChevronRight className={cn('h-4 w-4', (isShowLocked || isSectionLocked) ? 'text-muted-foreground/30' : 'text-muted-foreground')} />
         </div>
@@ -348,6 +393,35 @@ const ShowWorkspacePage = () => {
     setSearchParams({}, { replace: true });
   }, [wantsAccess, show, setSearchParams]);
 
+  // Personal dashboard setup. `null` = never customized, so every tool is shown as before.
+  const [dashPrefs, setDashPrefs] = useState(null);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [showAllTools, setShowAllTools] = useState(false);
+  const [bucketOpen, setBucketOpen] = useState({});
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let cancelled = false;
+    loadDashboardPrefs(supabase, user.id)
+      .then((p) => { if (!cancelled) setDashPrefs(p); })
+      .catch((err) => console.error('Could not load dashboard setup:', err));
+    return () => { cancelled = true; };
+  }, [user?.id]);
+
+  // Apply a change right away, save it, and put the old setup back if saving fails.
+  const changeDashPrefs = (makeNext, allKeys) => {
+    const before = dashPrefs;
+    const base = before || { ...emptyPrefs(), added: allKeys };
+    const next = makeNext(base);
+    setDashPrefs(next);
+    saveDashboardPrefs(supabase, user.id, next).catch((err) => {
+      console.error('Could not save dashboard setup:', err);
+      setDashPrefs(before);
+      toast({ title: 'Could not save your dashboard', description: 'Please try again.', variant: 'destructive' });
+    });
+  };
+
   if (isLoading) {
     return (
       <>
@@ -482,7 +556,35 @@ const ShowWorkspacePage = () => {
     const keys = [key, ...(SECTION_ALSO_OPENED_BY[key] || [])];
     return fullAdmins.length + allAdmins.filter(a => a.role === 'section_admin' && (a.sections || []).some((s) => keys.includes(s))).length;
   };
-  const visibleModules = modulesWithStatus;
+  // Tools this person can put on the dashboard. A Section Admin only gets the ones they can open.
+  const canOpenTool = (mod) => !isSectionOnlyAdmin || [mod.key, ...(mod.accessKeys || [])].some((k) => mySections.includes(k));
+  const pickableSections = modulesWithStatus
+    .map((section) => ({ ...section, items: section.items.filter(canOpenTool) }))
+    .filter((section) => section.items.length > 0);
+  const allToolKeys = pickableSections.flatMap((s) => s.items.map((m) => m.key));
+  const isCustomized = !!dashPrefs;
+  const onDashboard = (key) => !isCustomized || dashPrefs.added.includes(key);
+  const filterActive = isCustomized && !showAllTools;
+  // Never customized (or "Show all tools" on) = every card, exactly as before.
+  const favoriteKeys = dashPrefs?.favorites || [];
+  const filteredModules = (filterActive
+    ? modulesWithStatus.map((section) => ({ ...section, items: section.items.filter((m) => dashPrefs.added.includes(m.key)) }))
+    : modulesWithStatus
+  )
+    .map((section) => (favoritesOnly && favoriteKeys.length > 0 ? { ...section, items: section.items.filter((m) => favoriteKeys.includes(m.key)) } : section))
+    .filter((section) => section.items.length > 0);
+  // Saved order: buckets in the user's order, favorites on top inside each bucket.
+  const bucketNames = orderBuckets(filteredModules.map((s) => s.section), dashPrefs);
+  const visibleModules = bucketNames.map((name) => {
+    const section = filteredModules.find((s) => s.section === name);
+    const keys = orderTools(section.items.map((m) => m.key), dashPrefs, name);
+    return { ...section, items: keys.map((k) => section.items.find((m) => m.key === k)) };
+  });
+  const hiddenCount = isCustomized ? allToolKeys.filter((k) => !dashPrefs.added.includes(k)).length : 0;
+  const addedCount = allToolKeys.length - hiddenCount;
+  // A customized dashboard starts with its buckets closed; click a name to open it.
+  const isBucketOpen = (name) => bucketOpen[name] ?? !filterActive;
+  const toggleBucket = (name) => setBucketOpen((prev) => ({ ...prev, [name]: !isBucketOpen(name) }));
 
   return (
     <>
@@ -690,6 +792,47 @@ const ShowWorkspacePage = () => {
             </motion.div>
           )}
 
+          {/* Dashboard controls */}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              {isCustomized ? `${addedCount} of ${allToolKeys.length} tools on your dashboard` : `All ${allToolKeys.length} tools shown`}
+            </p>
+            <div className="flex items-center gap-2">
+              {favoriteKeys.length > 0 && (
+                <Button
+                  variant={favoritesOnly ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setFavoritesOnly((v) => !v)}
+                  className={favoritesOnly ? 'bg-green-600 hover:bg-green-700 text-white' : 'border-green-300 text-green-700 hover:bg-green-50'}
+                >
+                  <Star className={cn('mr-1.5 h-3.5 w-3.5', !favoritesOnly && 'fill-green-500 text-green-500')} />
+                  Favorites ({favoriteKeys.length})
+                </Button>
+              )}
+              {isCustomized && hiddenCount > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => setShowAllTools((v) => !v)}>
+                  {showAllTools ? 'Show my dashboard' : `Show all tools (${hiddenCount} hidden)`}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => setCustomizeOpen(true)}>
+                <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
+                Customize dashboard
+              </Button>
+            </div>
+          </div>
+
+          {visibleModules.length === 0 && (
+            <Card className="mb-5 border-dashed">
+              <CardContent className="flex flex-col items-center gap-3 p-8 text-center">
+                <p className="text-sm text-muted-foreground">Your dashboard is empty. Pick the tools you want to see here.</p>
+                <Button size="sm" onClick={() => setCustomizeOpen(true)}>
+                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  Add tools
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Module sections */}
           {visibleModules.map((section, sIdx) => (
             <motion.div
@@ -699,9 +842,56 @@ const ShowWorkspacePage = () => {
               transition={{ delay: 0.1 + sIdx * 0.05 }}
               className="mb-5"
             >
-              <h2 className="text-base font-bold text-foreground mb-2">{section.section}</h2>
+              <div className="mb-2 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => toggleBucket(section.section)}
+                  aria-expanded={isBucketOpen(section.section)}
+                  className="flex flex-1 items-center gap-1.5 text-left"
+                >
+                  <ChevronDown className={cn('h-4 w-4 text-muted-foreground transition-transform', !isBucketOpen(section.section) && '-rotate-90')} />
+                  <h2 className="text-base font-bold text-foreground">{section.section}</h2>
+                  <span className="text-xs text-muted-foreground">({section.items.length})</span>
+                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={`Options for ${section.section}`}
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      disabled={sIdx === 0}
+                      onSelect={() => changeDashPrefs((p) => moveBucket(p, bucketNames, section.section, -1), allToolKeys)}
+                    >
+                      <ArrowUp className="mr-2 h-4 w-4" />
+                      Move section up
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={sIdx === visibleModules.length - 1}
+                      onSelect={() => changeDashPrefs((p) => moveBucket(p, bucketNames, section.section, 1), allToolKeys)}
+                    >
+                      <ArrowDown className="mr-2 h-4 w-4" />
+                      Move section down
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              {isBucketOpen(section.section) && (
               <div className="flex flex-col gap-1.5">
-                {section.items.map((mod) => (
+                {section.items.map((mod, mIdx) => {
+                  const shownKeys = section.items.map((m) => m.key);
+                  const isFav = favoriteKeys.includes(mod.key);
+                  const prev = section.items[mIdx - 1];
+                  const next = section.items[mIdx + 1];
+                  // Favorites stay on top, so a move only works inside the same group.
+                  const canUp = !!prev && favoriteKeys.includes(prev.key) === isFav;
+                  const canDown = !!next && favoriteKeys.includes(next.key) === isFav;
+                  return (
                   <ModuleCard
                     key={mod.title}
                     {...mod}
@@ -711,14 +901,58 @@ const ShowWorkspacePage = () => {
                     isSectionLocked={isSectionOnlyAdmin && ![mod.key, ...(mod.accessKeys || [])].some((k) => mySections.includes(k))}
                     adminCount={adminCountFor(mod.key)}
                     onOpenAdmins={SHOW_SECTIONS.some((sec) => sec.key === mod.key) ? () => setAdminDialog({ sectionKey: mod.key }) : undefined}
+                    onRemoveFromDashboard={canOpenTool(mod) ? () => changeDashPrefs((p) => (p.added.includes(mod.key) ? toggleAdded(p, mod.key) : p), allToolKeys) : undefined}
+                    isFavorite={isFav}
+                    onToggleFavorite={() => changeDashPrefs((p) => toggleFavorite(p.added.includes(mod.key) ? p : { ...p, added: [...p.added, mod.key] }, mod.key), allToolKeys)}
+                    onMoveUp={canUp ? () => changeDashPrefs((p) => moveTool(p, section.section, shownKeys, mod.key, -1), allToolKeys) : undefined}
+                    onMoveDown={canDown ? () => changeDashPrefs((p) => moveTool(p, section.section, shownKeys, mod.key, 1), allToolKeys) : undefined}
                   />
-                ))}
+                  );
+                })}
               </div>
+              )}
             </motion.div>
           ))}
 
         </main>
       </div>
+
+      {/* Pick which tools appear on your dashboard (saved for you, all shows) */}
+      <Dialog open={customizeOpen} onOpenChange={setCustomizeOpen}>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] flex flex-col gap-4 overflow-hidden">
+          <DialogHeader className="shrink-0">
+            <DialogTitle className="flex items-center gap-2">
+              <SlidersHorizontal className="h-5 w-5 text-primary" />
+              Customize your dashboard
+            </DialogTitle>
+            <DialogDescription>
+              Tick the tools you want on your dashboard. Hidden tools are still reachable from the top menu.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="outline" size="sm" onClick={() => changeDashPrefs((p) => ({ ...p, added: [...allToolKeys] }), allToolKeys)}>Select all</Button>
+            <Button variant="outline" size="sm" onClick={() => changeDashPrefs((p) => ({ ...p, added: [], favorites: [] }), allToolKeys)}>Clear all</Button>
+          </div>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+            {pickableSections.map((section) => (
+              <div key={section.section}>
+                <p className="mb-1.5 text-sm font-bold text-foreground">{section.section}</p>
+                <div className="space-y-1">
+                  {section.items.map((mod) => (
+                    <label key={mod.key} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/50">
+                      <Checkbox
+                        checked={onDashboard(mod.key)}
+                        onCheckedChange={() => changeDashPrefs((p) => toggleAdded(p, mod.key), allToolKeys)}
+                      />
+                      <span>{mod.title}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <ManageAccessDialog
         show={show}
