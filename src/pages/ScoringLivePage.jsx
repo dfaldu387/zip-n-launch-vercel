@@ -11,6 +11,7 @@ import { formatSheetDate } from '@/lib/scoringSheetInfo';
 import { judgeTitle, sortLines } from '@/lib/classSheetRows';
 import { loadClassData } from '@/lib/classSheetData';
 import { buildLiveSheets } from '@/lib/liveClassSheets';
+import { findDifferences, DEFAULT_LIMITS } from '@/lib/liveDifferences';
 import { ScoreTable, PlacingsTable, BackCompare, ClassSummary, BackSearchBar, sheetsForBack, linesForBack } from '@/components/scoring/ClassSheetTables';
 
 const classKey = (r) => [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
@@ -31,6 +32,20 @@ const ScoringLivePage = () => {
   const [compareBack, setCompareBack] = useState('');
   const [sortBy, setSortBy] = useState('placing');
   const [updatedAt, setUpdatedAt] = useState(null);
+  // Flag big differences between judges. The limits are kept in this browser, per show.
+  const limitsKey = `liveDiffLimits:${showId}`;
+  const [limits, setLimits] = useState(() => {
+    try { return { ...DEFAULT_LIMITS, ...(JSON.parse(localStorage.getItem(limitsKey)) || {}) }; } catch { return DEFAULT_LIMITS; }
+  });
+  const [flagOn, setFlagOn] = useState(() => localStorage.getItem(`${limitsKey}:off`) !== '1');
+  const [limitsOpen, setLimitsOpen] = useState(false);
+  const setLimit = (k, v) => {
+    const n = Math.max(0, Number(v) || 0);
+    const next = { ...limits, [k]: n };
+    setLimits(next);
+    localStorage.setItem(limitsKey, JSON.stringify(next));
+  };
+  const toggleFlag = (on) => { setFlagOn(on); localStorage.setItem(`${limitsKey}:off`, on ? '0' : '1'); };
 
   const start = useMemo(() => rows.find((r) => r.key === params.get('key')) || null, [rows, params]);
   const judges = useMemo(() => (start ? rows.filter((r) => classKey(r) === classKey(start)) : []), [rows, start]);
@@ -74,6 +89,8 @@ const ScoringLivePage = () => {
 
   const live = useMemo(() => (data ? buildLiveSheets(data, book, judges) : null), [data, book, judges]);
   const sheets = live?.sheets || [];
+  const diffs = useMemo(() => (flagOn && live ? findDifferences(live.sheets, limits) : new Map()), [live, limits, flagOn]);
+  const flagFor = flagOn ? (l) => diffs.get(String(l.backNumber).toLowerCase()) || null : null;
   const back = () => navigate(`/horse-show-manager/scoring-portal/${showId}`);
 
   if (!isLoading && show && !canPost) return <NoResultsAccess />;
@@ -111,10 +128,35 @@ const ScoringLivePage = () => {
                       className={`rounded-md border px-2.5 py-1 ${view === v ? 'border-primary bg-primary/10 font-medium' : 'bg-background hover:bg-muted'}`}>{label}</button>
                   ))}
                 </span>
+                {flagOn && (
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${diffs.size ? 'bg-orange-100 text-orange-900' : 'bg-emerald-100 text-emerald-900'}`}>
+                    {diffs.size ? `⚠ ${diffs.size} horse${diffs.size === 1 ? '' : 's'} with big differences` : 'No big differences'}
+                  </span>
+                )}
+                <button type="button" className="text-xs text-primary underline" onClick={() => setLimitsOpen((o) => !o)}>Flag settings</button>
                 <span className="ml-auto text-xs text-muted-foreground">
                   Updates by itself{updatedAt ? ` · ${updatedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : ''}
                 </span>
               </div>
+
+              {limitsOpen && (
+                <div className="mb-3 flex flex-wrap items-end gap-4 rounded-lg border bg-background p-3 text-sm">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" className="h-4 w-4" checked={flagOn} onChange={(e) => toggleFlag(e.target.checked)} />
+                    <span className="font-medium">Flag big differences between judges</span>
+                  </label>
+                  {[['total', 'Total score gap'], ['maneuver', 'Maneuver score gap'], ['penalty', 'Penalty gap']].map(([k, label]) => (
+                    <label key={k} className="flex flex-col text-xs text-muted-foreground">
+                      {label} (flag at or above)
+                      <input type="number" min="0" step="0.5" value={limits[k]} disabled={!flagOn}
+                        onChange={(e) => setLimit(k, e.target.value)}
+                        className="mt-1 h-9 w-28 rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50" />
+                    </label>
+                  ))}
+                  <button type="button" className="text-xs text-primary underline" onClick={() => { setLimits(DEFAULT_LIMITS); localStorage.setItem(limitsKey, JSON.stringify(DEFAULT_LIMITS)); }}>Reset to 5 / 2 / 2</button>
+                  <p className="basis-full text-xs text-muted-foreground">Only you see this. It never appears on results or printed sheets. Saved in this browser for this show.</p>
+                </div>
+              )}
 
               {totalHorses === 0 && (
                 <p className="mb-3 rounded-lg border bg-amber-50 px-3 py-2 text-sm text-amber-900">Waiting for judges. Scores will appear here as soon as a judge enters one.</p>
@@ -125,7 +167,7 @@ const ScoringLivePage = () => {
               {view === 'placings' && (
                 <section className="mt-3 rounded-lg border p-4">
                   <h1 className="text-lg font-semibold">Compare placings (live)</h1>
-                  <PlacingsTable judges={judges} sheets={sheetsForBack(sheets, compareBack)} filtered={!!compareBack.trim()} />
+                  <PlacingsTable judges={judges} sheets={sheetsForBack(sheets, compareBack)} filtered={!!compareBack.trim()} flagFor={flagFor} />
                   <ClassSummary judges={judges} sheets={sheets} />
                 </section>
               )}
@@ -134,7 +176,7 @@ const ScoringLivePage = () => {
                 <section className="mt-3 rounded-lg border p-4">
                   <h1 className="text-lg font-semibold">Compare back # (live)</h1>
                   {following && <p className="text-xs text-muted-foreground">Following the horse scored most recently (#{following}). Type a back number above to look at another one.</p>}
-                  <BackCompare judges={judges} sheets={sheets} value={compareBack || following} onChange={setCompareBack} hideNotes />
+                  <BackCompare judges={judges} sheets={sheets} value={compareBack || following} onChange={setCompareBack} hideNotes flagFor={flagFor} />
                 </section>
               )}
 
@@ -159,7 +201,7 @@ const ScoringLivePage = () => {
                     if ((selected || judges[0].key) !== j.key) return null;
                     const s = sheets[i];
                     return s?.lines?.length ? (
-                      <ScoreTable key={j.key} sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} hideNotes />
+                      <ScoreTable key={j.key} sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} hideNotes flagFor={flagFor} />
                     ) : (
                       <p key={j.key} className="text-sm text-muted-foreground">{judgeTitle(i, j.judgeName)} has not scored a horse yet.</p>
                     );

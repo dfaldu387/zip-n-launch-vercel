@@ -67,7 +67,7 @@ export const ManeuverDescriptions = ({ sheet }) => {
 };
 
 /** One judge's score table. hideNotes: the public never sees judge notes. */
-export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptions = true, hideNotes = false }) => (
+export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptions = true, hideNotes = false, flagFor = null }) => (
   <div className="mt-3 overflow-x-auto">
     <table className="w-full border-collapse text-xs">
       <thead>
@@ -81,7 +81,9 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
         </tr>
       </thead>
       <tbody>
-        {(lines || sortLines(s.lines, sortBy)).map((l) => (
+        {(lines || sortLines(s.lines, sortBy)).map((l) => {
+          const fl = flagFor ? flagFor(l) : null;
+          return (
           <tr key={`${l.workOrder}-${l.backNumber}`} className="align-top">
             <td className="border px-2 py-1 font-bold">{l.placing ? ordinal(l.placing) : l.status === 'no_time' ? 'NT' : 'DQ'}</td>
             <td className="border px-2 py-1 font-semibold">
@@ -90,14 +92,14 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
               <span className="block whitespace-nowrap text-[10px] font-normal text-muted-foreground">{workOrderLabel(l.workOrder)}</span>
             </td>
             {s.maneuvers.map((m, n) => (
-              <td key={`${m}-${n}`} className="border px-1 py-1 text-center">
+              <td key={`${m}-${n}`} className={`border px-1 py-1 text-center ${fl && (fl.maneuvers.has(n) || fl.penalties.has(n)) ? 'bg-orange-100 ring-1 ring-inset ring-orange-400' : ''}`} title={fl && fl.maneuvers.has(n) ? 'Judges differ a lot on this maneuver' : fl && fl.penalties.has(n) ? 'Judges differ a lot on this penalty' : undefined}>
                 {/* Penalty on top, score below. The top line is kept when empty so all scores line up. */}
                 <span className="block min-h-[1rem] text-red-700">{l.penaltyByManeuver?.[n] ? `-${formatScore(l.penaltyByManeuver[n])}` : ''}</span>
                 <span className="block min-h-[1rem]">{l.scores && l.scores[n] !== null && l.scores[n] !== undefined ? formatScore(l.scores[n]) : ''}</span>
               </td>
             ))}
             {s.showTotals && hasDetail(s) && <td className="border px-2 py-1 text-center">{l.penaltyTotal ? `-${formatScore(l.penaltyTotal)}` : ''}</td>}
-            {s.showTotals && <td className="border px-2 py-1 font-bold">{totalText(l)}</td>}
+            {s.showTotals && <td className={`border px-2 py-1 font-bold ${fl?.flagTotal ? 'bg-red-100 text-red-800' : ''}`}>{totalText(l)}{fl?.flagTotal ? ' ⚠' : ''}</td>}
             {!hideNotes && (
               <td className="border px-2 py-1">
                 {l.notes}
@@ -105,7 +107,8 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
               </td>
             )}
           </tr>
-        ))}
+          );
+        })}
       </tbody>
     </table>
     {/* Full maneuver text lives here, so the table columns stay narrow and uniform. */}
@@ -114,7 +117,7 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
 );
 
 /** 1st under every judge, then 2nd, and so on. A class without scores shows back numbers only. */
-export const PlacingsTable = ({ judges, sheets, filtered = false }) => {
+export const PlacingsTable = ({ judges, sheets, filtered = false, flagFor = null }) => {
   const scored = sheets.some((s) => s.showTotals);
   const detail = scored && sheets.some(hasDetail);
   const heads = ['Back #', ...(detail ? ['Raw', 'Penalty'] : []), ...(scored ? ['Total'] : [])];
@@ -148,7 +151,7 @@ export const PlacingsTable = ({ judges, sheets, filtered = false }) => {
               <td className="border px-2 py-1 font-bold">{r.label}</td>
               {r.cells.map((l, i) => (l ? (
                 <React.Fragment key={judges[i].key}>
-                  <td className="border px-2 py-1 text-center font-semibold">{l.backNumber}<Names line={l} /></td>
+                  <td className="border px-2 py-1 text-center font-semibold">{l.backNumber}{flagFor && flagFor(l) ? <span className="ml-1 text-orange-600" title="Judges differ a lot on this horse">⚠</span> : null}<Names line={l} /></td>
                   {detail && (
                     <>
                       <td className="border px-2 py-1 text-center">{rawOf(l) == null ? '' : formatScore(rawOf(l))}</td>
@@ -169,7 +172,7 @@ export const PlacingsTable = ({ judges, sheets, filtered = false }) => {
 };
 
 /** The full score line of one horse under every judge. The back number comes from the box above (BackSearchBar). */
-export const BackCompare = ({ judges, sheets, value, onChange, hideNotes = false }) => {
+export const BackCompare = ({ judges, sheets, value, onChange, hideNotes = false, flagFor = null }) => {
   const backList = backNumbersOf(sheets);
   const t = norm(value);
   const matches = t ? backList.filter((b) => matchesBack(b, t)) : [];
@@ -200,7 +203,7 @@ export const BackCompare = ({ judges, sheets, value, onChange, hideNotes = false
             </h3>
             {!s.done ? <p className="mt-2 text-sm text-muted-foreground">This judge has not completed the class yet.</p>
               : !line ? <p className="mt-2 text-sm text-muted-foreground">Back # {chosen} was not scored by this judge.</p>
-                : <ScoreTable sheet={s} lines={[line]} withDescriptions={false} hideNotes={hideNotes} />}
+                : <ScoreTable sheet={s} lines={[line]} withDescriptions={false} hideNotes={hideNotes} flagFor={flagFor} />}
           </div>
         );
       })}
