@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Printer } from 'lucide-react';
+import { ArrowLeft, FileSpreadsheet, Loader2, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
+import { useToast } from '@/components/ui/use-toast';
+import { exportClassSheetToExcel } from '@/lib/classSheetExport';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import { formatSheetDate } from '@/lib/scoringSheetInfo';
 import { judgeTitle, sortLines } from '@/lib/classSheetRows';
@@ -20,6 +22,7 @@ const ScoringClassSheetPage = () => {
   const { showId } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const { toast } = useToast();
   const { isLoading, show, book, rows } = useShowScoringClasses(showId);
   const [data, setData] = useState(null);
   const [selected, setSelected] = useState(params.get('key'));
@@ -53,6 +56,12 @@ const ScoringClassSheetPage = () => {
   const sheetFor = (judge) => sheetForJudge(data, book, judge);
 
   const back = () => navigate(`/horse-show-manager/scoring-portal/${showId}`);
+  const exportExcel = () => {
+    const ok = exportClassSheetToExcel({
+      showName: show?.project_name, info: start, judges, sheets: judges.map(sheetFor), sortBy, dateText: formatSheetDate(start.date),
+    });
+    if (!ok) toast({ title: 'Nothing to export yet', description: 'No judge has finished this class.', variant: 'destructive' });
+  };
   const print = (all) => { setPrintAll(all); setTimeout(() => window.print(), 50); };
 
   return (
@@ -115,6 +124,7 @@ const ScoringClassSheetPage = () => {
                   ))}
                 </span>}
                 <span className="ml-auto flex gap-2">
+                  <Button size="sm" variant="outline" onClick={exportExcel}><FileSpreadsheet className="mr-1.5 h-4 w-4" /> Export to Excel</Button>
                   <Button size="sm" variant="outline" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}/live?key=${encodeURIComponent(start.key)}`)}>Real-time judging</Button>
                   {view === 'sheets' ? (
                     <>
