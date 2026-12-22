@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Trash2, Check, Pencil, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { computeScore, ordinal } from '@/lib/scoreMath';
+import { runSeconds, formatDuration } from '@/lib/scoringRunTime';
 import {
   formatScore, workOrderLabel, padScores, setManeuverScore, addPenalty,
   removePenaltyOnce, penaltyLabel, sortPenaltyRules, penaltyMenuLabel, penaltyChipText,
@@ -82,7 +83,8 @@ const ScoringHorseCard = ({ entry, rules, maneuvers, placing, onChange, onRemove
         <span className="w-14 text-base font-bold">{placing ? ordinal(placing) : (result.status === 'dq' ? 'DQ' : '—')}</span>
         <span className="text-base font-semibold">Back # {entry.back_number}</span>
         <span className="text-sm text-muted-foreground">{workOrderLabel(entry.work_order)}</span>
-        <span className="ml-auto text-lg font-bold">{result.status === 'dq' ? 'DQ' : formatScore(result.total)}</span>
+        {runSeconds(entry) !== null && <span className="ml-auto text-xs text-muted-foreground" title="How long the run took">⏱ {formatDuration(runSeconds(entry))}</span>}
+        <span className={`${runSeconds(entry) !== null ? '' : 'ml-auto '}text-lg font-bold`}>{result.status === 'dq' ? 'DQ' : formatScore(result.total)}</span>
         <ChevronDown className="h-4 w-4 text-muted-foreground" />
       </button>
     );
@@ -125,6 +127,7 @@ const ScoringHorseCard = ({ entry, rules, maneuvers, placing, onChange, onRemove
           </>
         )}
         {placing ? <span className="rounded bg-emerald-100 px-2 py-0.5 text-sm font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-100">{ordinal(placing)} place</span> : null}
+        {runSeconds(entry) !== null && <span className="text-sm text-muted-foreground" title="How long the run took (first score to Done)">⏱ {formatDuration(runSeconds(entry))}</span>}
         {result.status === 'dq' && <span className="rounded bg-red-100 px-2 py-0.5 text-sm text-red-800 dark:bg-red-900/60 dark:text-red-100">DISQUALIFIED</span>}
         {result.status === 'zero' && <span className="rounded bg-orange-100 px-2 py-0.5 text-sm text-orange-800 dark:bg-orange-900/60 dark:text-orange-100">ZERO</span>}
         <div className="ml-auto flex items-center gap-2">

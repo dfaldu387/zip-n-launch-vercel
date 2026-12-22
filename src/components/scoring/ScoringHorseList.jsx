@@ -12,6 +12,7 @@ import { useManualOrder } from '@/components/scoring/useManualOrder';
 import { nextWorkOrder, cleanBackNumber, buildPlacings, formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import ScoringHorseCard from '@/components/scoring/ScoringHorseCard';
+import { runTimePatch, averageRun, formatDuration } from '@/lib/scoringRunTime';
 
 /**
  * The horses on one score sheet: add a horse by back number (step 3b), then score it
@@ -108,7 +109,9 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers, onCo
   };
 
   // Show the change at once, then save it. If saving fails, put the saved data back.
-  const change = async (id, patch) => {
+  const change = async (id, rawPatch) => {
+    // Start time = first score or penalty; end time = Done (admin reference only).
+    const patch = { ...rawPatch, ...runTimePatch(entriesRef.current.find((x) => x.id === id), rawPatch) };
     setAll(entriesRef.current.map((x) => (x.id === id ? { ...x, ...patch } : x)));
     const { error } = await supabase.from('scoring_entries')
       .update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id);
@@ -146,6 +149,7 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers, onCo
   }, [showId, sheetKey]);
 
   const notDone = entries.filter((x) => !x.is_done).length;
+  const runAvg = averageRun(entries);
 
   // Save the placings as they are now, then go back to the class list to pick the next class.
   const completeClass = async () => {
@@ -184,7 +188,14 @@ const ScoringHorseList = ({ showId, sheetKey, rules, maneuvers, ownNumbers, onCo
       <ManualTiePanel groups={tied} order={manualOrder} onChange={saveManualOrder} disabled={!!completedAt} />
 
       <div className="mb-3 rounded-lg border p-4">
-        <h2 className="mb-3 font-medium">Horses in this class ({entries.length})</h2>
+        <h2 className="mb-3 font-medium">
+          Horses in this class ({entries.length})
+          {runAvg.count > 0 && (
+            <span className="ml-3 text-xs font-normal text-muted-foreground" title="Time from the first score to Done, average of finished horses">
+              Average run {formatDuration(runAvg.avg)} ({runAvg.count} timed)
+            </span>
+          )}
+        </h2>
         <form onSubmit={add} className="flex flex-wrap items-center gap-2">
           <Input
             ref={addInputRef}

@@ -115,6 +115,7 @@ const ScoringClassSheetPage = () => {
                   ))}
                 </span>}
                 <span className="ml-auto flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => navigate(`/horse-show-manager/scoring-portal/${showId}/live?key=${encodeURIComponent(start.key)}`)}>Real-time judging</Button>
                   {view === 'sheets' ? (
                     <>
                       <Button size="sm" onClick={() => print(false)}><Printer className="mr-1.5 h-4 w-4" /> Print this judge</Button>

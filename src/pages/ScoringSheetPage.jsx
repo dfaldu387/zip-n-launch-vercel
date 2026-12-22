@@ -76,6 +76,21 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showId, sheet?.key, isCustom, classKeysText]);
+  // Admin view only: once the judge (who has an active private link) has a score or penalty on
+  // this sheet, the sheet is the judge's. The admin can look but not change anything.
+  const [judgeOwns, setJudgeOwns] = useState(false);
+  useEffect(() => {
+    if (judgeContext || !sheet?.key || !sheet?.judgeName) { setJudgeOwns(false); return undefined; }
+    let cancelled = false;
+    (async () => {
+      const [link, ents] = await Promise.all([
+        supabase.from('scoring_judge_links').select('is_active').eq('show_id', String(showId)).eq('judge_name', sheet.judgeName.trim()).maybeSingle(),
+        supabase.from('scoring_entries').select('maneuver_scores, penalties').eq('show_id', String(showId)).eq('sheet_key', sheet.key),
+      ]);
+      if (!cancelled) setJudgeOwns(!!link.data?.is_active && hasScoring(ents.data));
+    })();
+    return () => { cancelled = true; };
+  }, [showId, sheet?.key, sheet?.judgeName, judgeContext]);
   const onCustomChanged = useCallback((config) => setCustom((c) => ({ ...c, config })), []);
   const back = () => navigate(judgeContext ? judgeContext.homePath : `/horse-show-manager/scoring-portal/${showId}`);
 
@@ -202,6 +217,12 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
                 )}
               </div>
 
+              {judgeOwns && (
+                <p className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+                  Judge {sheet.judgeName} has started scoring this class, so only the judge can change these scores. You can view them here.
+                </p>
+              )}
+              <fieldset disabled={judgeOwns} className="m-0 min-w-0 border-0 p-0">
               {(judgeContext ? !!sheet.locked : isRowFinal(show?.project_data, sheet)) ? (
                 <div className="rounded-lg border bg-amber-50 p-4 text-sm text-amber-900">
                   <p>{judgeContext ? 'This class is Final, so scores cannot be changed. Ask the show office to reopen it.' : 'This class is marked Final in Results Entry, so scores cannot be changed. Reopen it there first.'}</p>
@@ -261,6 +282,7 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
               ) : (
                 <ScoringTypeComingSoon typeLabel={SHEET_TYPES[sheetType].label} help={SHEET_TYPES[sheetType].help} />
               )}
+              </fieldset>
             </>
           )}
         </div>

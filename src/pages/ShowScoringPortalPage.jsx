@@ -71,7 +71,32 @@ const ShowScoringPortalPage = () => {
     document.addEventListener('visibilitychange', tick);
     return () => { cancelled = true; clearInterval(id); document.removeEventListener('visibilitychange', tick); };
   }, [completedLoaded, showId]);
+  // Live horse counts per score sheet: how many horses were added and how many are marked Done.
+  const [progress, setProgress] = useState({});
+  useEffect(() => {
+    if (!showId) return undefined;
+    let cancelled = false;
+    const load = async () => {
+      if (document.hidden) return;
+      const { data, error } = await supabase.from('scoring_entries').select('sheet_key, is_done').eq('show_id', String(showId));
+      if (cancelled || error || !data) return;
+      const next = {};
+      data.forEach((e) => {
+        const p = next[e.sheet_key] || (next[e.sheet_key] = { total: 0, done: 0 });
+        p.total += 1;
+        if (e.is_done) p.done += 1;
+      });
+      setProgress((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    load();
+    const id = setInterval(load, 5000);
+    document.addEventListener('visibilitychange', load);
+    return () => { cancelled = true; clearInterval(id); document.removeEventListener('visibilitychange', load); };
+  }, [showId]);
+  // Placing status: Not started / In progress / Completed. Judging: what the judge is doing right now.
+  const placingOf = (r) => (completed[r.key] ? 'completed' : (progress[r.key]?.total || 0) > 0 ? 'inprogress' : 'notstarted');
   const [typesLoaded, setTypesLoaded] = useState(false);
+  const filterRef = useRef(null);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -217,6 +242,8 @@ const ShowScoringPortalPage = () => {
     if (!FILTER_FIELDS.every((f) => !filters[f.k] || f.get(r) === filters[f.k])) return false;
     if (filters.status === 'completed' && !completed[r.key]) return false;
     if (filters.status === 'open' && completed[r.key]) return false;
+    if (filters.status === 'notstarted' && placingOf(r) !== 'notstarted') return false;
+    if (filters.status === 'inprogress' && placingOf(r) !== 'inprogress') return false;
     return true;
   });
   const anyFilter = Object.values(filters).some(Boolean);
@@ -241,7 +268,7 @@ const ShowScoringPortalPage = () => {
       <Helmet><title>{show?.project_name || 'Show'} - Scoring Portal</title></Helmet>
       <div ref={scrollRef} className="h-[100dvh] overflow-y-auto bg-background">
         <Navigation />
-        <div className="mx-auto max-w-7xl px-4 py-4">
+        <div className="mx-auto max-w-[1600px] px-4 py-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={back}>
               <ArrowLeft className="mr-1.5 h-4 w-4" />
@@ -281,7 +308,7 @@ const ShowScoringPortalPage = () => {
             <p className="py-10 text-center text-muted-foreground">No classes with a pattern, score sheet, timed class or additional performance class were found.</p>
           ) : (
             <>
-            <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl border bg-muted/30 p-3 shadow-sm">
+            <div ref={filterRef} className="sticky top-0 z-30 mb-3 flex flex-wrap items-end gap-3 rounded-xl border bg-muted p-3 shadow-sm">
               <span className="flex items-center gap-1.5 pb-2 text-sm font-semibold"><Filter className="h-4 w-4" /> Filters</span>
               {FILTER_FIELDS.map((f) => (
                 <label key={f.k} className="flex flex-col text-xs font-medium text-muted-foreground">
@@ -297,14 +324,16 @@ const ShowScoringPortalPage = () => {
                 </label>
               ))}
               <label className="flex flex-col text-xs font-medium text-muted-foreground">
-                Status
+                Placing status
                 <select
                   className={`mt-1 h-9 rounded-lg border px-2 text-sm text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/40 ${filters.status ? 'border-primary bg-primary/10 font-medium' : 'bg-background'}`}
                   value={filters.status}
                   onChange={(e) => setFilter('status', e.target.value)}
                 >
                   <option value="">All</option>
-                  <option value="completed">Completed</option>
+                  <option value="notstarted">Not started</option>
+                  <option value="inprogress">In progress</option>
+                  <option value="completed">Completed placing</option>
                   <option value="open">Not completed</option>
                   <option value="alldone">All judges done</option>
                   {postingReady && <option value="ready">Ready to post</option>}
@@ -320,45 +349,47 @@ const ShowScoringPortalPage = () => {
             </div>
             <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left">
+                <thead className="bg-muted text-left">
                   <tr>
-                    <th className="px-3 py-2" title="Class number from the Schedule Layout">Class #</th>
-                    <th className="px-3 py-2">Association</th>
-                    <th className="px-3 py-2">Discipline</th>
-                    <th className="px-3 py-2">Division</th>
-                    <th className="px-3 py-2">Go</th>
-                    <th className="px-3 py-2">Judge</th>
-                    <th className="px-3 py-2">Type</th>
-                    <th className="px-3 py-2">Date</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2">Judges done</th>
-                    {postingReady && <th className="px-3 py-2" title="Shown on the public Results page once posted">Public results</th>}
-                    <th className="px-3 py-2">Score sheet</th>
-                    <th className="px-3 py-2" />
+                    <th className="px-2 py-2" title="Class number from the Schedule Layout">Class #</th>
+                    <th className="px-2 py-2">Association</th>
+                    <th className="px-2 py-2">Discipline</th>
+                    <th className="px-2 py-2">Division</th>
+                    <th className="px-2 py-2">Go</th>
+                    <th className="px-2 py-2">Judge</th>
+                    <th className="px-2 py-2">Type</th>
+                    <th className="px-2 py-2">Date</th>
+                    <th className="px-2 py-2" title="Where the placings are: not started, in progress, completed">Placing status</th>
+                    <th className="px-2 py-2" title="Horses marked Done out of the horses in the class, for this judge">Judging progress</th>
+                    <th className="px-2 py-2" title="What the judge is doing right now">Judging</th>
+                    <th className="px-2 py-2">Judges done</th>
+                    <th className="px-2 py-2">Score sheet</th>
+                    <th className="px-2 py-2" />
+                    {postingReady && <th className="px-2 py-2" title="Shown on the public Results page once posted">Public results</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {filteredRows.length === 0 && (
-                    <tr><td colSpan={postingReady ? 13 : 12} className="px-3 py-8 text-center text-muted-foreground">No score sheets match these filters.</td></tr>
+                    <tr><td colSpan={postingReady ? 15 : 14} className="px-3 py-8 text-center text-muted-foreground">No score sheets match these filters.</td></tr>
                   )}
                   {filteredRows.map((r, i) => {
                     const done = completed[r.key];
                     return (
                       <React.Fragment key={r.key}>
                         <tr data-key={r.key} className={`cursor-pointer border-t hover:bg-muted/40 ${r.key === lastKey ? 'bg-primary/10' : ''}`} onClick={() => open(r)}>
-                          <td className="px-3 py-3 text-muted-foreground">{r.classNumber != null ? r.classNumber : '—'}</td>
-                          <td className="px-3 py-3">{r.associationId || '—'}</td>
-                          <td className="px-3 py-3">{r.disciplineName}</td>
-                          <td className="px-3 py-3">{r.divisionName}</td>
-                          <td className="px-3 py-3">{goText(r)}</td>
-                          <td className="px-3 py-3">{r.judgeName || '—'}</td>
-                          <td className="px-3 py-3">
+                          <td className="px-2 py-2.5 text-muted-foreground">{r.classNumber != null ? r.classNumber : '—'}</td>
+                          <td className="px-2 py-2.5">{r.associationId || '—'}</td>
+                          <td className="px-2 py-2.5">{r.disciplineName}</td>
+                          <td className="px-2 py-2.5">{r.divisionName}</td>
+                          <td className="px-2 py-2.5">{goText(r)}</td>
+                          <td className="px-2 py-2.5">{r.judgeName || '—'}</td>
+                          <td className="px-2 py-2.5">
                             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{typeLabel(r)}</span>
                             {isCustom(r) && <span className="ml-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-900">Custom</span>}
                             {r.classGroup && <span className="ml-1 text-[10px] uppercase text-muted-foreground">{r.classGroup === 'timed' ? 'Timed class' : 'Additional'}</span>}
                           </td>
-                          <td className="px-3 py-3">{formatSheetDate(r.date)}</td>
-                          <td className="px-3 py-3">
+                          <td className="px-2 py-2.5">{formatSheetDate(r.date)}</td>
+                          <td className="px-2 py-2.5">
                             {done ? (
                               <button
                                 type="button"
@@ -367,7 +398,9 @@ const ShowScoringPortalPage = () => {
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" /> Completed · {openKey === r.key ? 'Hide' : 'Placings'}
                               </button>
-                            ) : <span className="text-xs text-muted-foreground">Not completed</span>}
+                            ) : placingOf(r) === 'inprogress'
+                              ? <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">In progress</span>
+                              : <span className="text-xs text-muted-foreground">Not started</span>}
                             {/* Typed from the paper sheet. Live-scored lines are changed on their own sheet. */}
                             {isRowFinal(show?.project_data, r) ? <span className="mt-1 block text-xs font-semibold text-emerald-700">Final</span> : (!done || isManualResult(done)) && !viewOnly && (
                               <button
@@ -379,7 +412,38 @@ const ShowScoringPortalPage = () => {
                               </button>
                             )}
                           </td>
-                          <td className="px-3 py-3">
+                          <td className="px-2 py-2.5">
+                            {(() => {
+                              const p = progress[r.key] || { total: 0, done: 0 };
+                              const doneN = done ? p.total : p.done;
+                              const pct = p.total ? Math.round((doneN / p.total) * 100) : 0;
+                              if (!p.total) return <span className="text-xs text-muted-foreground">{done ? '—' : '0 of 0'}</span>;
+                              return (
+                                <span className="block min-w-[90px]">
+                                  <span className="text-xs font-medium">{doneN} of {p.total}</span>
+                                  <span className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                    <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                                  </span>
+                                </span>
+                              );
+                            })()}
+                          </td>
+                          <td className="px-2 py-2.5">
+                            {done
+                              ? <span className="text-xs font-medium text-emerald-700">Judged</span>
+                              : (progress[r.key]?.total || 0) > 0
+                                ? <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-600" /> Being judged</span>
+                                : <span className="text-xs text-muted-foreground">Waiting for judges</span>}
+                            <button
+                              type="button"
+                              className="mt-1 block text-xs font-medium text-primary underline"
+                              title="Watch every judge of this class score, live"
+                              onClick={(e) => { e.stopPropagation(); rememberPlace(r); navigate(`/horse-show-manager/scoring-portal/${showId}/live?key=${encodeURIComponent(r.key)}`); }}
+                            >
+                              Real-time judging
+                            </button>
+                          </td>
+                          <td className="px-2 py-2.5">
                             {(() => {
                               const js = classJudges.get(classKey(r)) || [];
                               const n = js.filter((x) => x.done).length;
@@ -397,8 +461,21 @@ const ShowScoringPortalPage = () => {
                               );
                             })()}
                           </td>
+                          <td className="px-2 py-2.5">
+                            {done ? (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium hover:bg-muted"
+                                title="Whole class on one printable sheet"
+                                onClick={(e) => { e.stopPropagation(); rememberPlace(r); navigate(`/horse-show-manager/scoring-portal/${showId}/class-sheet?key=${encodeURIComponent(r.key)}`); }}
+                              >
+                                <FileText className="h-3.5 w-3.5" /> Score sheet
+                              </button>
+                            ) : <span className="text-xs text-muted-foreground">—</span>}
+                          </td>
+                          <td className="px-2 py-2.5 text-muted-foreground"><ChevronRight className="h-4 w-4" /></td>
                           {postingReady && (
-                            <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                            <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                               {(() => {
                                 const ps = postOf(r);
                                 if (viewOnly) {
@@ -429,23 +506,10 @@ const ShowScoringPortalPage = () => {
                               })()}
                             </td>
                           )}
-                          <td className="px-3 py-3">
-                            {done ? (
-                              <button
-                                type="button"
-                                className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium hover:bg-muted"
-                                title="Whole class on one printable sheet"
-                                onClick={(e) => { e.stopPropagation(); rememberPlace(r); navigate(`/horse-show-manager/scoring-portal/${showId}/class-sheet?key=${encodeURIComponent(r.key)}`); }}
-                              >
-                                <FileText className="h-3.5 w-3.5" /> Score sheet
-                              </button>
-                            ) : <span className="text-xs text-muted-foreground">—</span>}
-                          </td>
-                          <td className="px-3 py-3 text-muted-foreground"><ChevronRight className="h-4 w-4" /></td>
                         </tr>
                         {done && openKey === r.key && (
                           <tr className="border-t bg-emerald-50/60 dark:bg-emerald-950/20">
-                            <td colSpan={postingReady ? 13 : 12} className="px-3 py-3">
+                            <td colSpan={postingReady ? 15 : 14} className="px-3 py-3">
                               <p className="mb-2 text-xs font-medium text-muted-foreground">
                                 Placings for {r.judgeName || 'this judge'} · {r.divisionName}
                               </p>
