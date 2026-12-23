@@ -3,6 +3,7 @@
 import React from 'react';
 import { formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
+import { formatDuration } from '@/lib/scoringRunTime';
 import { judgeTitle, summarizeClass, sortLines, rawOf, totalText, backNumbersOf } from '@/lib/classSheetRows';
 
 // Back number search: a number typed in the box matches every back number that STARTS with it.
@@ -67,7 +68,14 @@ export const ManeuverDescriptions = ({ sheet }) => {
 };
 
 /** One judge's score table. hideNotes: the public never sees judge notes. */
-export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptions = true, hideNotes = false, flagFor = null }) => (
+export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptions = true, hideNotes = false, flagFor = null, showTime = false }) => {
+  // Fastest run green, slowest orange (only when 2 or more runs have a time). Admin screens only, never printed.
+  const runs = (lines || s.lines).map((l) => l.runSec).filter((x) => x !== null && x !== undefined);
+  // No horse has a time (scored on paper, or before timing existed): leave the column out.
+  showTime = showTime && (lines || s.lines).some((l) => (l.runSec !== null && l.runSec !== undefined) || l.running);
+  const fast = runs.length > 1 ? Math.min(...runs) : null;
+  const slow = runs.length > 1 ? Math.max(...runs) : null;
+  return (
   <div className="mt-3 overflow-x-auto">
     <table className="w-full border-collapse text-xs">
       <thead>
@@ -77,6 +85,7 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
           {s.maneuvers.map((m, n) => <th key={`${m}-${n}`} className="border px-1 py-1 font-medium leading-tight">{s.ownNumbers ? m : `M${n + 1}`}</th>)}
           {s.showTotals && hasDetail(s) && <th className="border px-2 py-1">Penalty</th>}
           {s.showTotals && <th className="border px-2 py-1">Total</th>}
+          {showTime && <th className="border px-2 py-1 print:hidden">⏱ Time</th>}
           {!hideNotes && <th className="border px-2 py-1">Notes</th>}
         </tr>
       </thead>
@@ -100,6 +109,11 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
             ))}
             {s.showTotals && hasDetail(s) && <td className="border px-2 py-1 text-center">{l.penaltyTotal ? `-${formatScore(l.penaltyTotal)}` : ''}</td>}
             {s.showTotals && <td className={`border px-2 py-1 font-bold ${fl?.flagTotal ? 'bg-red-100 text-red-800' : ''}`}>{totalText(l)}{fl?.flagTotal ? ' ⚠' : ''}</td>}
+            {showTime && (
+              <td className={`border px-2 py-1 text-center print:hidden ${l.runSec !== null && l.runSec !== undefined && l.runSec === fast ? 'bg-emerald-100 font-semibold text-emerald-800' : l.runSec !== null && l.runSec !== undefined && l.runSec === slow ? 'bg-orange-100 text-orange-900' : ''}`}>
+                {l.running ? <span className="text-xs text-muted-foreground">running…</span> : l.runSec !== null && l.runSec !== undefined ? formatDuration(l.runSec) : ''}
+              </td>
+            )}
             {!hideNotes && (
               <td className="border px-2 py-1">
                 {l.notes}
@@ -114,7 +128,8 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
     {/* Full maneuver text lives here, so the table columns stay narrow and uniform. */}
     {withDescriptions && <ManeuverDescriptions sheet={s} />}
   </div>
-);
+  );
+};
 
 /** 1st under every judge, then 2nd, and so on. A class without scores shows back numbers only. */
 export const PlacingsTable = ({ judges, sheets, filtered = false, flagFor = null }) => {
@@ -172,7 +187,7 @@ export const PlacingsTable = ({ judges, sheets, filtered = false, flagFor = null
 };
 
 /** The full score line of one horse under every judge. The back number comes from the box above (BackSearchBar). */
-export const BackCompare = ({ judges, sheets, value, onChange, hideNotes = false, flagFor = null }) => {
+export const BackCompare = ({ judges, sheets, value, onChange, hideNotes = false, flagFor = null, showTime = false }) => {
   const backList = backNumbersOf(sheets);
   const t = norm(value);
   const matches = t ? backList.filter((b) => matchesBack(b, t)) : [];
@@ -203,7 +218,7 @@ export const BackCompare = ({ judges, sheets, value, onChange, hideNotes = false
             </h3>
             {!s.done ? <p className="mt-2 text-sm text-muted-foreground">This judge has not completed the class yet.</p>
               : !line ? <p className="mt-2 text-sm text-muted-foreground">Back # {chosen} was not scored by this judge.</p>
-                : <ScoreTable sheet={s} lines={[line]} withDescriptions={false} hideNotes={hideNotes} flagFor={flagFor} />}
+                : <ScoreTable sheet={s} lines={[line]} withDescriptions={false} hideNotes={hideNotes} flagFor={flagFor} showTime={showTime} />}
           </div>
         );
       })}
@@ -213,7 +228,8 @@ export const BackCompare = ({ judges, sheets, value, onChange, hideNotes = false
 };
 
 /** One row per judge. first = the letter position of the first judge passed in. */
-export const ClassSummary = ({ judges, sheets, first = 0 }) => {
+export const ClassSummary = ({ judges, sheets, first = 0, showTime: wantTime = false }) => {
+  const showTime = wantTime && sheets.some((s) => s.lines.some((l) => l.runSec !== null && l.runSec !== undefined));
   const num = (v) => (v == null ? '—' : formatScore(Math.round(v * 100) / 100));
   return (
     <div className="mt-5 break-inside-avoid overflow-x-auto">
@@ -221,7 +237,7 @@ export const ClassSummary = ({ judges, sheets, first = 0 }) => {
       <table className="w-full border-collapse text-xs">
         <thead>
           <tr className="bg-muted/60 text-left print:bg-gray-100">
-            {['Judge', 'Entries', 'Scored', 'High', 'Low', 'Average', 'Avg penalty'].map((h) => <th key={h} className="border px-2 py-1 font-medium">{h}</th>)}
+            {['Judge', 'Entries', 'Scored', 'High', 'Low', 'Average', 'Avg penalty', ...(showTime ? ['Avg run'] : [])].map((h) => <th key={h} className={`border px-2 py-1 font-medium ${h === 'Avg run' ? 'print:hidden' : ''}`}>{h}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -239,6 +255,7 @@ export const ClassSummary = ({ judges, sheets, first = 0 }) => {
                 <td className="border px-2 py-1">{show ? num(sum.low) : '—'}</td>
                 <td className="border px-2 py-1">{show ? num(sum.average) : '—'}</td>
                 <td className="border px-2 py-1">{show && sum.avgPenalty ? `-${num(sum.avgPenalty)}` : '—'}</td>
+                {showTime && <td className="border px-2 py-1 print:hidden">{sum.avgRun != null ? formatDuration(Math.round(sum.avgRun)) : '—'}</td>}
               </tr>
             );
           })}

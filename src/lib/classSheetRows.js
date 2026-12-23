@@ -1,6 +1,7 @@
 // Rows for the printable "whole class" score sheet. Pure helpers, tested in classSheetRows.test.js.
 import { scorecardOf } from '@/lib/scoringLive';
 import { formatScore } from '@/lib/scoringSheetInfo';
+import { runSeconds } from '@/lib/scoringRunTime';
 
 // "Judge A – Brian": the letter follows the judge's position in the class (A, B, C...).
 export const judgeTitle = (index, name) => {
@@ -31,6 +32,9 @@ export const buildClassSheetRows = (results, entries, startingScore, maneuverCou
       penaltyByManeuver: hasScores ? card.penaltyByManeuver : null,
       penaltyTotal: hasScores ? card.penaltyTotal : null,
       flags: card?.flags || [],
+      // Admin only. publicSheetOf picks fields one by one, so these never reach the public page.
+      runSec: entry ? runSeconds(entry) : null,
+      running: !!entry && !!entry.started_at && !entry.finished_at && !entry.is_done,
       notes: (r.notes ?? entry?.notes ?? '') || '',
       maneuverNotes: Array.isArray(r.maneuver_notes) ? r.maneuver_notes : [],
     };
@@ -55,6 +59,7 @@ export const summarizeClass = (lines) => {
     low: totals.length ? Math.min(...totals) : null,
     average: avg(totals),
     avgPenalty: avg(scored.map((l) => Number(l.penaltyTotal || 0))),
+    avgRun: avg(list.map((l) => l.runSec).filter((x) => x !== null && x !== undefined)),
   };
 };
 

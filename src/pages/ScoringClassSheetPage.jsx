@@ -68,7 +68,9 @@ const ScoringClassSheetPage = () => {
     <>
       <Helmet><title>{show?.project_name || 'Show'} - Class score sheet</title></Helmet>
       {/* Wide score tables print better sideways. Only applies while this page is open. */}
-      <style>{'@media print { @page { size: landscape; margin: 8mm; } }'}</style>
+      {/* The app wrapper is one screen tall (min-h-screen); with the page margins that is a little more than one
+          printed page and added a blank second page. Floating buttons (help) must not print either. */}
+      <style>{'@media print { @page { size: landscape; margin: 8mm; } html, body { height: auto !important; min-height: 0 !important; } .min-h-screen { min-height: 0 !important; } .fixed { display: none !important; } }'}</style>
       <div className="h-[100dvh] overflow-y-auto bg-background print:h-auto print:overflow-visible">
         <div className="print:hidden"><Navigation /></div>
         <div className="mx-auto max-w-7xl px-4 py-4 print:max-w-none print:p-0">
@@ -149,8 +151,8 @@ const ScoringClassSheetPage = () => {
                     <BackSearchBar value={compareBack} onChange={setCompareBack} sheets={sheets} />
                     {view === 'placings'
                       ? <PlacingsTable judges={judges} sheets={sheetsForBack(sheets, compareBack)} filtered={!!compareBack.trim()} />
-                      : <BackCompare judges={judges} sheets={sheets} value={compareBack} onChange={setCompareBack} />}
-                    <ClassSummary judges={judges} sheets={sheets} />
+                      : <BackCompare judges={judges} sheets={sheets} value={compareBack} onChange={setCompareBack} showTime />}
+                    <ClassSummary judges={judges} sheets={sheets} showTime />
                   </section>
                 );
               })()}
@@ -172,8 +174,8 @@ const ScoringClassSheetPage = () => {
                       <p className="mt-4 text-sm text-muted-foreground">No horses were scored.</p>
                     ) : (
                       <>
-                        <ScoreTable sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} />
-                        <ClassSummary judges={[j]} sheets={[s]} first={i} />
+                        <ScoreTable sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} showTime />
+                        <ClassSummary judges={[j]} sheets={[s]} first={i} showTime />
                       </>
                     )}
                   </section>

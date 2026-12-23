@@ -168,7 +168,7 @@ const ScoringLivePage = () => {
                 <section className="mt-3 rounded-lg border p-4">
                   <h1 className="text-lg font-semibold">Compare placings (live)</h1>
                   <PlacingsTable judges={judges} sheets={sheetsForBack(sheets, compareBack)} filtered={!!compareBack.trim()} flagFor={flagFor} />
-                  <ClassSummary judges={judges} sheets={sheets} />
+                  <ClassSummary judges={judges} sheets={sheets} showTime />
                 </section>
               )}
 
@@ -176,7 +176,7 @@ const ScoringLivePage = () => {
                 <section className="mt-3 rounded-lg border p-4">
                   <h1 className="text-lg font-semibold">Compare back # (live)</h1>
                   {following && <p className="text-xs text-muted-foreground">Following the horse scored most recently (#{following}). Type a back number above to look at another one.</p>}
-                  <BackCompare judges={judges} sheets={sheets} value={compareBack || following} onChange={setCompareBack} hideNotes flagFor={flagFor} />
+                  <BackCompare judges={judges} sheets={sheets} value={compareBack || following} onChange={setCompareBack} hideNotes flagFor={flagFor} showTime />
                 </section>
               )}
 
@@ -201,7 +201,7 @@ const ScoringLivePage = () => {
                     if ((selected || judges[0].key) !== j.key) return null;
                     const s = sheets[i];
                     return s?.lines?.length ? (
-                      <ScoreTable key={j.key} sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} hideNotes flagFor={flagFor} />
+                      <ScoreTable key={j.key} sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} hideNotes flagFor={flagFor} showTime />
                     ) : (
                       <p key={j.key} className="text-sm text-muted-foreground">{judgeTitle(i, j.judgeName)} has not scored a horse yet.</p>
                     );
