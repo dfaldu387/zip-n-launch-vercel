@@ -170,6 +170,7 @@ const HomePage = () => {
               />
               {/* Fade the photo into the page so the text stays easy to read */}
               <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[380px] bg-gradient-to-r from-background/0 via-background/85 to-background" />
+              <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[380px] bg-background/60 lg:hidden" />
               <div aria-hidden="true" className="absolute inset-x-0 top-[250px] h-[130px] bg-gradient-to-b from-transparent to-background" />
             </>
           )}
@@ -238,10 +239,15 @@ const HomePage = () => {
                 {liveShows.map((show) => <EventCard key={show.id} event={show} />)}
               </div>
             )}
+            <div className="mt-10 text-center">
+              <Button asChild size="lg" variant="outline" className="rounded-full">
+                <Link to="/events">View all events <ArrowRight className="ml-2 h-5 w-5" /></Link>
+              </Button>
+            </div>
           </div>
         </section>
 
-        <section className="py-16 sm:py-24 px-4 sm:px-6 lg:px-8 bg-secondary/80">
+        <section className="pt-16 sm:pt-20 pb-12 sm:pb-14 px-4 sm:px-6 lg:px-8 bg-secondary/80">
           <div className="max-w-7xl mx-auto text-center">
             <h2 className="text-3xl font-extrabold text-foreground tracking-tight">
               Advertise with EquiPatterns
@@ -289,6 +295,28 @@ const HomePage = () => {
                 );
               })}
             </div>
+
+            {/* VenCoHQ "Coming Soon" promo */}
+            <a
+              href="https://vencohq.vercel.app"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-10 block rounded-xl overflow-hidden border border-primary/30 bg-gradient-to-r from-slate-900 via-slate-800 to-blue-900 text-white hover:shadow-xl transition-shadow duration-200"
+            >
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-6 sm:px-10 py-8 text-center sm:text-left">
+                <div>
+                  <p className="text-xs font-semibold tracking-widest text-blue-300 uppercase">Coming Soon</p>
+                  <p className="mt-1 text-2xl sm:text-3xl font-extrabold">
+                    VenCo<span className="text-blue-400">HQ</span>
+                    <span className="block sm:inline sm:ml-3 text-lg sm:text-xl font-semibold text-white/90">Your Venue. Connected.</span>
+                  </p>
+                  <p className="mt-1 text-sm text-white/80">The all-in-one venue management platform.</p>
+                </div>
+                <span className="inline-flex items-center rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground whitespace-nowrap">
+                  Visit VenCoHQ <ArrowRight className="ml-2 h-4 w-4" />
+                </span>
+              </div>
+            </a>
 
             {marketingContent.announcements.filter(a => a.is_active).length > 0 && (
               <div className="mt-8 space-y-3">
