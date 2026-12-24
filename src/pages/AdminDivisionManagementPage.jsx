@@ -69,7 +69,16 @@ const AdminDivisionManagementPage = () => {
         const to = from + RPP - 1;
 
         let query = supabase.from('divisions').select('*, associations(name)', { count: 'exact' });
-        if (searchTerm) { query = query.or(`name.ilike.%${searchTerm}%,associations.name.ilike.%${searchTerm}%`); }
+        if (searchTerm) {
+            // Search the division name OR the association name. A filter on the joined
+            // table inside .or() cannot be parsed, so look up matching associations first.
+            const safe = searchTerm.replace(/[,()%*]/g, ' ').trim();
+            const { data: matchedAssocs } = await supabase.from('associations').select('id').ilike('name', `%${safe}%`);
+            const ids = (matchedAssocs || []).map(a => a.id);
+            query = ids.length
+                ? query.or(`name.ilike.%${safe}%,association_id.in.(${ids.join(',')})`)
+                : query.ilike('name', `%${safe}%`);
+        }
         query = query.order('associations(name)').order('sub_association_type', { nullsFirst: true }).order('sort_order').order('name').range(from, to);
 
         const { data, error, count } = await query;

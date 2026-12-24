@@ -391,6 +391,15 @@ export const useShowBuilder = (showId) => {
       // Silent save — no popup during normal editing
       return data;
     } else {
+      // Claim the "creating" lock NOW, before any await. It used to be set only after the
+      // show-number look-up below, so two saves fired together (autosave + click, or a
+      // double-click) both passed the check above and both inserted a show.
+      let resolveCreate;
+      let rejectCreate;
+      const lock = new Promise((res, rej) => { resolveCreate = res; rejectCreate = rej; });
+      lock.catch(() => {});
+      pendingCreateRef.current = lock;
+
       // Same name and same dates as a show you already have is the same show. Linking an
       // existing show in a new one copies its name, number and dates, and saving then
       // inserted a second identical show. Open the existing one instead of copying it
@@ -404,6 +413,8 @@ export const useShowBuilder = (showId) => {
           && (p.project_data?.endDate || '') === formData.endDate
         );
         if (sameShow) {
+          resolveCreate({ id: sameShow.id });
+          pendingCreateRef.current = null;
           toast({
             title: 'This show already exists',
             description: `"${sameShow.project_name}" has the same name and dates, so it was opened instead of saving a copy.`,
@@ -449,26 +460,23 @@ export const useShowBuilder = (showId) => {
         project_data: { ...showPayload.project_data, showNumber },
       };
 
-      const createPromise = supabase
-        .from('projects')
-        .insert([payloadWithNumber])
-        .select('id')
-        .single()
-        .then(({ data, error }) => {
-          if (error) throw error;
-          return data;
-        });
-
-      pendingCreateRef.current = createPromise;
-
       let data;
       try {
-        data = await createPromise;
+        const res = await supabase
+          .from('projects')
+          .insert([payloadWithNumber])
+          .select('id')
+          .single();
+        if (res.error) throw res.error;
+        data = res.data;
       } catch (error) {
+        rejectCreate(error);
         pendingCreateRef.current = null;
         toast({ title: 'Error creating show', description: error.message, variant: 'destructive' });
         return null;
       }
+      createdIdRef.current = data.id;
+      resolveCreate(data);
       pendingCreateRef.current = null;
 
       const newShowId = data.id;
