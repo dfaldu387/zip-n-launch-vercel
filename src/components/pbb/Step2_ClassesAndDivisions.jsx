@@ -330,8 +330,11 @@ const AssociationDisciplineGroup = ({ association, disciplines, selectedDiscipli
         const hasGroups = disciplines.some(d => d.discipline_group);
 
         if (hasGroups) {
-            const custom = disciplines.filter(d => d.discipline_group === 'custom_patterns');
-            const rulebook = disciplines.filter(d => d.discipline_group === 'rulebook_patterns');
+            // Only associations that use the full group scheme (custom_patterns / rulebook_patterns) keep the old
+            // behaviour. Otherwise a lone Timed/Additional class would hide every ungrouped Custom/Rulebook class.
+            const usesFullGroups = disciplines.some(d => d.discipline_group === 'custom_patterns' || d.discipline_group === 'rulebook_patterns');
+            const custom = disciplines.filter(d => d.discipline_group === 'custom_patterns' || (!usesFullGroups && !d.discipline_group && d.pattern_type === 'custom'));
+            const rulebook = disciplines.filter(d => d.discipline_group === 'rulebook_patterns' || (!usesFullGroups && !d.discipline_group && d.pattern_type === 'rulebook'));
             const scoresheet = disciplines.filter(d => d.discipline_group === 'scoresheet_only');
             const timed = showTimedAdditional ? disciplines.filter(d => d.discipline_group === 'timed') : [];
             const additional = showTimedAdditional ? disciplines.filter(d => d.discipline_group === 'additional') : [];

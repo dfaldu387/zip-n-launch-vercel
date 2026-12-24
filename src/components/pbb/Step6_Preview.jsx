@@ -1195,6 +1195,9 @@ export const Step6_Preview = ({ formData, setFormData, isEducationMode, stepNumb
                     >
                       <div className="flex items-center gap-3 flex-1 min-w-0">
                         <span className="font-semibold text-base text-primary">{pbbDiscipline.name.replace(' at Halter', '')}</span>
+                        {pbbDiscipline.sub_association_type && associationsData.find(x => x.id === pbbDiscipline.association_id)?.sub_association_info?.types?.find(t => t.id === pbbDiscipline.sub_association_type)?.name && (
+                          <Badge variant="outline" className="text-xs bg-sky-50 text-sky-700 border-sky-200">{associationsData.find(x => x.id === pbbDiscipline.association_id).sub_association_info.types.find(t => t.id === pbbDiscipline.sub_association_type).name}</Badge>
+                        )}
                         {pbbDiscipline.hasScoresheet && !pbbDiscipline.hasPattern && (
                           <Badge variant="outline" className="text-xs bg-orange-50 text-orange-700 border-orange-200">
                             (Scoresheet Only)

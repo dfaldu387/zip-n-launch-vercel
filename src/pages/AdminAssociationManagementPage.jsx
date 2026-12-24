@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -22,12 +23,12 @@ import { DeleteReferenceDialog } from '@/components/admin/DeleteReferenceDialog'
 import { logDelete } from '@/lib/auditLog';
 
 const AssociationForm = ({ association, onSave, onCancel, isSaving }) => {
-    const [formData, setFormData] = useState(association || { id: '', name: '', is_group: false, is_open_show: false, logo: '', abbreviation: '', color: '#000000', position: 'right' });
+    const [formData, setFormData] = useState(association || { id: '', name: '', is_group: false, is_open_show: false, logo: '', abbreviation: '', color: '#000000', position: 'right', is_live: true, coming_soon: false, sort_order: 0 });
     const [logoFile, setLogoFile] = useState(null);
     const [previewUrl, setPreviewUrl] = useState(null);
 
     useEffect(() => {
-        setFormData(association || { id: '', name: '', is_group: false, is_open_show: false, logo: '', abbreviation: '', color: '#000000', position: 'right' });
+        setFormData(association || { id: '', name: '', is_group: false, is_open_show: false, logo: '', abbreviation: '', color: '#000000', position: 'right', is_live: true, coming_soon: false, sort_order: 0 });
         setPreviewUrl(association?.logo || null);
         setLogoFile(null);
     }, [association]);
@@ -63,6 +64,19 @@ const AssociationForm = ({ association, onSave, onCancel, isSaving }) => {
                 </Select>
             </div>
             <div className="space-y-2">
+                <Label htmlFor="sort_order">Order in column</Label>
+                <Input id="sort_order" type="number" value={formData.sort_order ?? 0} onChange={e => handleChange('sort_order', parseInt(e.target.value, 10) || 0)} />
+                <p className="text-xs text-muted-foreground">Smaller number shows higher in the column.</p>
+            </div>
+            <div className="flex items-center justify-between rounded-md border p-3">
+                <div><Label htmlFor="is_live">Live</Label><p className="text-xs text-muted-foreground">Off = hidden on the selection screens. Data is kept.</p></div>
+                <Switch id="is_live" checked={formData.is_live !== false} onCheckedChange={c => handleChange('is_live', c)} />
+            </div>
+            <div className="flex items-center justify-between rounded-md border p-3">
+                <div><Label htmlFor="coming_soon">Coming Soon badge</Label><p className="text-xs text-muted-foreground">Shows the "Coming Soon" tag (beta).</p></div>
+                <Switch id="coming_soon" checked={!!formData.coming_soon} onCheckedChange={c => handleChange('coming_soon', c)} />
+            </div>
+            <div className="space-y-2">
                 <Label>Logo</Label>
                 <div className="flex items-center gap-4">
                     <Avatar className="h-16 w-16">
@@ -82,10 +96,11 @@ const AssociationForm = ({ association, onSave, onCancel, isSaving }) => {
 
 const DivisionLevelManager = ({ levels, onUpdate, divisionId }) => {
     const [localLevels, setLocalLevels] = useState(levels || []);
-    const handleAdd = () => setLocalLevels([...localLevels, { id: uuidv4(), name: '', sort_order: localLevels.length, division_id: divisionId, isNew: true }]);
-    const handleRemove = (id) => setLocalLevels(localLevels.filter(l => l.id !== id));
-    const handleChange = (id, field, value) => setLocalLevels(localLevels.map(l => l.id === id ? { ...l, [field]: value } : l));
-    const handleSave = () => onUpdate(localLevels);
+    // Every edit is passed up right away. One "Save All Changes" button below saves divisions and levels together.
+    const apply = (next) => { setLocalLevels(next); onUpdate(next); };
+    const handleAdd = () => apply([...localLevels, { id: uuidv4(), name: '', sort_order: localLevels.length, division_id: divisionId, isNew: true }]);
+    const handleRemove = (id) => apply(localLevels.filter(l => l.id !== id));
+    const handleChange = (id, field, value) => apply(localLevels.map(l => l.id === id ? { ...l, [field]: value } : l));
 
     return (
         <div className="space-y-2 p-2 bg-muted/50 rounded-md">
@@ -96,12 +111,12 @@ const DivisionLevelManager = ({ levels, onUpdate, divisionId }) => {
                     <Button variant="ghost" size="icon" onClick={() => handleRemove(level.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                 </div>
             ))}
-            <div className="flex gap-2"><Button size="sm" variant="outline" onClick={handleAdd}><PlusCircle className="h-4 w-4 mr-2" />Add Level</Button><Button size="sm" onClick={handleSave}><Save className="h-4 w-4 mr-2" />Save Levels</Button></div>
+            <div className="flex gap-2"><Button size="sm" variant="outline" onClick={handleAdd}><PlusCircle className="h-4 w-4 mr-2" />Add Level</Button></div>
         </div>
     );
 };
 
-const DivisionManager = ({ divisions, onUpdate, associationId }) => {
+const DivisionManager = ({ divisions, onUpdate, associationId, subTypes = [] }) => {
     const [localDivisions, setLocalDivisions] = useState(divisions || []);
     const handleAdd = () => setLocalDivisions([...localDivisions, { id: uuidv4(), name: '', sort_order: localDivisions.length, division_levels: [], association_id: associationId, isNew: true }]);
     const handleRemove = (id) => setLocalDivisions(localDivisions.filter(d => d.id !== id));
@@ -112,9 +127,22 @@ const DivisionManager = ({ divisions, onUpdate, associationId }) => {
     return (
         <div className="space-y-4">
             <Accordion type="multiple">
-                {localDivisions.map((division, index) => (
+                {[...localDivisions].sort((x, y) => {
+                    // Show each sub-type together (all Pure Bred, then all Half-Bred), keeping the saved order inside each
+                    const sx = subTypes.findIndex(t => t.id === x.sub_association_type);
+                    const sy = subTypes.findIndex(t => t.id === y.sub_association_type);
+                    return (sx - sy) || ((x.sort_order ?? 0) - (y.sort_order ?? 0));
+                }).map((division, index) => (
                     <AccordionItem key={division.id} value={division.id.toString()}>
-                        <div className="flex items-center"><AccordionTrigger className="flex-grow hover:no-underline"><div className="flex items-center gap-2"><Input value={division.name} onChange={e => handleChange(division.id, 'name', e.target.value)} className="mr-2" onClick={e => e.stopPropagation()} /><Input type="number" value={division.sort_order} onChange={e => handleChange(division.id, 'sort_order', parseInt(e.target.value, 10) || index)} className="w-20" onClick={e => e.stopPropagation()} /></div></AccordionTrigger><Button variant="ghost" size="icon" onClick={() => handleRemove(division.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>
+                        <div className="flex items-center gap-2">{subTypes.length > 0 && (
+                            <Select value={division.sub_association_type || '__none__'} onValueChange={v => handleChange(division.id, 'sub_association_type', v === '__none__' ? null : v)}>
+                                <SelectTrigger className="w-44 h-9 text-xs"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="__none__">All sub-types</SelectItem>
+                                    {subTypes.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                                </SelectContent>
+                            </Select>
+                        )}<AccordionTrigger className="flex-grow hover:no-underline"><div className="flex items-center gap-2"><Input value={division.name} onChange={e => handleChange(division.id, 'name', e.target.value)} className="mr-2" onClick={e => e.stopPropagation()} /><Input type="number" value={division.sort_order} onChange={e => handleChange(division.id, 'sort_order', parseInt(e.target.value, 10) || index)} className="w-20" onClick={e => e.stopPropagation()} /></div></AccordionTrigger><Button variant="ghost" size="icon" onClick={() => handleRemove(division.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>
                         <AccordionContent><DivisionLevelManager levels={division.division_levels} onUpdate={(levels) => handleLevelUpdate(division.id, levels)} divisionId={division.id} /></AccordionContent>
                     </AccordionItem>
                 ))}
@@ -134,6 +162,7 @@ const AdminAssociationManagementPage = () => {
     const [isSaving, setIsSaving] = useState(false);
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [deletingAssociation, setDeletingAssociation] = useState(null);
+    const [renameConfirm, setRenameConfirm] = useState(null);
     const [page, setPage] = useState(0);
     const [count, setCount] = useState(0);
     const RPP = 10;
@@ -192,8 +221,8 @@ const AdminAssociationManagementPage = () => {
             logoUrl = urlData.publicUrl;
         }
 
-        const { id, name, is_group, is_open_show, abbreviation, color, position } = formData;
-        const { error } = await supabase.from('associations').upsert({ id, name, is_group, is_open_show, logo: logoUrl, abbreviation, color, position }, { onConflict: 'id' });
+        const { id, name, is_group, is_open_show, abbreviation, color, position, is_live, coming_soon, sort_order } = formData;
+        const { error } = await supabase.from('associations').upsert({ id, name, is_group, is_open_show, logo: logoUrl, abbreviation, color, position, is_live: is_live !== false, coming_soon: !!coming_soon, sort_order: sort_order ?? 0 }, { onConflict: 'id' });
         
         if (error) { toast({ title: 'Error saving association', description: error.message, variant: 'destructive' }); }
         else { toast({ title: 'Association saved!' }); setIsFormOpen(false); setEditingAssociation(null); fetchData(); }
@@ -216,8 +245,45 @@ const AdminAssociationManagementPage = () => {
     };
 
     const handleDivisionUpdate = async (assocId, updatedDivisions) => {
-        setIsSaving(true);
         const originalDivisions = associations.find(a => a.id === assocId)?.divisions || [];
+
+        // Safety checks before anything is written (this edits live data)
+        const blankDivision = updatedDivisions.find(d => !String(d.name || '').trim());
+        if (blankDivision) {
+            toast({ title: 'Nothing saved: a division has no name', description: 'Give every division a name (for example Open, Amateur, Youth), or delete the empty row.', variant: 'destructive' });
+            return;
+        }
+        const blankLevel = updatedDivisions.find(d => (d.division_levels || []).some(l => !String(l.name || '').trim()));
+        if (blankLevel) {
+            toast({ title: 'Nothing saved: a level has no name', description: `Check the levels under "${blankLevel.name}". Name them or delete the empty row.`, variant: 'destructive' });
+            return;
+        }
+        const seen = new Set();
+        const duplicate = updatedDivisions.find(d => {
+            const key = `${String(d.name).trim().toLowerCase()}|${d.sub_association_type || ''}`;
+            if (seen.has(key)) return true;
+            seen.add(key);
+            return false;
+        });
+        if (duplicate) {
+            toast({ title: 'Nothing saved: duplicate division', description: `"${duplicate.name}" appears twice for the same sub-type.`, variant: 'destructive' });
+            return;
+        }
+        // A renamed division breaks shows that saved it under the old name, so ask first
+        const renamed = updatedDivisions
+            .map(d => ({ d, old: originalDivisions.find(o => o.id === d.id) }))
+            .filter(({ d, old }) => old && String(old.name).trim() !== String(d.name).trim());
+        if (renamed.length > 0) {
+            // Ask with the app's own dialog; saving continues from "Rename and save"
+            setRenameConfirm({ assocId, updatedDivisions, renames: renamed.map(({ d, old }) => ({ from: old.name, to: d.name })) });
+            return;
+        }
+        await saveDivisions(assocId, updatedDivisions);
+    };
+
+    const saveDivisions = async (assocId, updatedDivisions) => {
+        const originalDivisions = associations.find(a => a.id === assocId)?.divisions || [];
+        setIsSaving(true);
         const divisionsToUpsert = updatedDivisions.map(({ division_levels, isNew, ...div }) => ({ ...div, association_id: assocId }));
         const levelsToUpsert = updatedDivisions.flatMap(d => d.division_levels.map(({ isNew, ...level }) => level));
         const divisionIdsToDelete = originalDivisions.filter(od => !updatedDivisions.some(ud => ud.id === od.id)).map(d => d.id);
@@ -251,6 +317,18 @@ const AdminAssociationManagementPage = () => {
         toast({ title: 'Divisions updated!' });
         fetchData();
         setIsSaving(false);
+    };
+
+    // Quick switch in the list: saves right away
+    const handleQuickToggle = async (assoc, field, value) => {
+        setAssociations(prev => prev.map(a => a.id === assoc.id ? { ...a, [field]: value } : a));
+        const { error } = await supabase.from('associations').update({ [field]: value }).eq('id', assoc.id);
+        if (error) {
+            setAssociations(prev => prev.map(a => a.id === assoc.id ? { ...a, [field]: !value } : a));
+            toast({ title: 'Could not save', description: error.message, variant: 'destructive' });
+        } else {
+            toast({ title: `${assoc.id}: ${field === 'is_live' ? (value ? 'Live' : 'Not live') : (value ? 'Coming Soon on' : 'Coming Soon off')}` });
+        }
     };
 
     const openForm = (assoc = null) => { setEditingAssociation(assoc); setIsFormOpen(true); };
@@ -297,10 +375,15 @@ const AdminAssociationManagementPage = () => {
                                                             {assoc.name} ({assoc.id})
                                                         </div>
                                                     </AccordionTrigger>
+                                                    <div className="flex items-center gap-4 mr-3 text-xs">
+                                                        <label className="flex items-center gap-1.5">Live <Switch checked={assoc.is_live !== false} onCheckedChange={c => handleQuickToggle(assoc, 'is_live', c)} /></label>
+                                                        <label className="flex items-center gap-1.5">Coming Soon <Switch checked={!!assoc.coming_soon} onCheckedChange={c => handleQuickToggle(assoc, 'coming_soon', c)} /></label>
+                                                        <span className="text-muted-foreground w-24">{assoc.position === 'left' ? 'Col 1' : 'Col 2'} · #{assoc.sort_order ?? 0}</span>
+                                                    </div>
                                                     <Button variant="ghost" size="icon" onClick={() => openForm(assoc)}><Edit className="h-4 w-4" /></Button>
                                                     <Button variant="ghost" size="icon" className="text-destructive" onClick={() => setDeletingAssociation(assoc)}><Trash2 className="h-4 w-4" /></Button>
                                                 </div>
-                                                <AccordionContent className="p-4"><h4 className="font-semibold mb-2">Divisions & Levels</h4><DivisionManager divisions={assoc.divisions} onUpdate={(updatedDivs) => handleDivisionUpdate(assoc.id, updatedDivs)} associationId={assoc.id} /></AccordionContent>
+                                                <AccordionContent className="p-4"><h4 className="font-semibold mb-2">Divisions & Levels</h4>{assoc.sub_association_info?.types?.length > 0 && <p className="text-xs text-muted-foreground mb-2">This association has sub-types. Pick the sub-type for each division, then click Save All Changes.</p>}<DivisionManager divisions={assoc.divisions} onUpdate={(updatedDivs) => handleDivisionUpdate(assoc.id, updatedDivs)} associationId={assoc.id} subTypes={assoc.sub_association_info?.types || []} /></AccordionContent>
                                             </AccordionItem>
                                         ))}
                                     </Accordion>
@@ -320,6 +403,26 @@ const AdminAssociationManagementPage = () => {
             <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
                 <DialogContent><DialogHeader><DialogTitle>{editingAssociation ? 'Edit' : 'Create'} Association</DialogTitle><DialogDescription>Fill in the association details.</DialogDescription></DialogHeader><AssociationForm association={editingAssociation} onSave={handleSaveAssociation} onCancel={() => setIsFormOpen(false)} isSaving={isSaving} /></DialogContent>
             </Dialog>
+
+            <AlertDialog open={!!renameConfirm} onOpenChange={(open) => { if (!open) setRenameConfirm(null); }}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Rename existing divisions?</AlertDialogTitle>
+                        <AlertDialogDescription asChild>
+                            <div className="space-y-3">
+                                <ul className="rounded-md border bg-muted/50 p-3 space-y-1 text-sm text-foreground">
+                                    {renameConfirm?.renames.map((r, i) => <li key={i}>"{r.from}" → "{r.to}"</li>)}
+                                </ul>
+                                <p>Shows that already use the old name may stop finding these divisions.</p>
+                            </div>
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => { const c = renameConfirm; setRenameConfirm(null); saveDivisions(c.assocId, c.updatedDivisions); }}>Rename and save</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             <DeleteReferenceDialog
                 isOpen={!!deletingAssociation}

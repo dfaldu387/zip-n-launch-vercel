@@ -477,9 +477,20 @@ export const Step6_PatternAndLayout = ({ formData, setFormData, associationsData
     return false;
   });
   
+  // Disciplines with a real association sub-type (AHA Pure Bred / Half-Bred...) stay separate
+  const sameDisciplineRow = (a, b) => {
+    if (a.name !== b.name) return false;
+    const isSub = (d) => !!d.sub_association_type && (associationsData?.find(x => x.id === d.association_id)?.sub_association_info?.types || []).some(t => t.id === d.sub_association_type);
+    if (isSub(a) || isSub(b)) return a.association_id === b.association_id && a.sub_association_type === b.sub_association_type;
+    return true;
+  };
+  const subTypeNameOf = (d) => d?.sub_association_type
+    ? associationsData?.find(x => x.id === d.association_id)?.sub_association_info?.types?.find(t => t.id === d.sub_association_type)?.name
+    : null;
+
   // Merge disciplines with the same name and filter out empty groups
   const patternDisciplines = rawPatternDisciplines.reduce((acc, discipline) => {
-    const existingIndex = acc.findIndex(d => d.name === discipline.name);
+    const existingIndex = acc.findIndex(d => sameDisciplineRow(d, discipline));
     
     // Check if this is a scoresheet-only discipline
     const isScoresheetOnly = discipline.pattern_type === 'scoresheet_only' || (!discipline.pattern && discipline.scoresheet);
@@ -1425,7 +1436,7 @@ export const Step6_PatternAndLayout = ({ formData, setFormData, associationsData
                             <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
                           )}
                           <div className="flex-1 min-w-0">
-                            <h4 className="font-bold text-base leading-tight">{discipline.name.replace(' at Halter', '')}</h4>
+                            <h4 className="font-bold text-base leading-tight">{discipline.name.replace(' at Halter', '')}{subTypeNameOf(discipline) && <span className="ml-2 align-middle text-xs font-semibold text-sky-700 bg-sky-100 border border-sky-200 rounded px-1.5 py-0.5">{subTypeNameOf(discipline)}</span>}</h4>
                             {subtitle && (
                               <p className={cn("text-sm mt-1", subtitleColor)}>
                                 {subtitle}
@@ -1589,7 +1600,7 @@ export const Step6_PatternAndLayout = ({ formData, setFormData, associationsData
                         }
                       >
                         <div className="flex items-center gap-2 hover:text-primary transition-colors">
-                          <span className="font-semibold text-base">{discipline.name.replace(' at Halter', '')}</span>
+                          <span className="font-semibold text-base">{discipline.name.replace(' at Halter', '')}{subTypeNameOf(discipline) && <span className="ml-2 align-middle text-xs font-semibold text-sky-700 bg-sky-100 border border-sky-200 rounded px-1.5 py-0.5">{subTypeNameOf(discipline)}</span>}</span>
                           {!isHubMode && groups.length > 0 && (
                             <Badge variant="secondary" className="ml-1">
                               {groups.length} {groups.length === 1 ? 'Group' : 'Groups'}

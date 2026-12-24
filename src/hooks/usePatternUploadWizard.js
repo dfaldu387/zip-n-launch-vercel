@@ -111,7 +111,7 @@ export const usePatternUploadWizard = (projectId) => {
 
         setAssociationsData(assocRes.data || []);
 
-        const disciplinesWithAssociationId = (discRes.data || []).map(d => ({
+        const disciplinesWithAssociationId = (discRes.data || []).filter(d => d.is_live !== false).map(d => ({
           ...d,
           associations: d.association_id ? [{ association_id: d.association_id, sub_association_type: d.sub_association_type }] : [],
         }));

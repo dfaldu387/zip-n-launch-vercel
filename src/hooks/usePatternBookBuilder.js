@@ -154,7 +154,7 @@ export const usePatternBookBuilder = (projectId) => {
       console.error('Error fetching disciplines:', error);
       return [];
     }
-    const disciplinesWithAssociationId = data.map(d => ({
+    const disciplinesWithAssociationId = data.filter(d => d.is_live !== false).map(d => ({
       ...d,
       associations: d.association_id ? [{ association_id: d.association_id, sub_association_type: d.sub_association_type }] : []
     }));
@@ -188,7 +188,7 @@ export const usePatternBookBuilder = (projectId) => {
         if (associationsRes.error) throw associationsRes.error;
         if (divisionsRes.error) throw divisionsRes.error;
 
-        const disciplinesWithAssociationId = disciplinesRes.data.map(d => ({
+        const disciplinesWithAssociationId = disciplinesRes.data.filter(d => d.is_live !== false).map(d => ({
           ...d,
           associations: d.association_id ? [{ association_id: d.association_id, sub_association_type: d.sub_association_type }] : []
         }));

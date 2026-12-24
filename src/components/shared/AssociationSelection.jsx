@@ -24,7 +24,10 @@ import {
 
 const AssociationCheckbox = ({ association, isSelected, onSelect, formData, setFormData, allAssociations, isReadOnly = false, context = 'default' }) => {
   const { toast } = useToast();
-  const isComingSoon = !READY_ASSOCIATIONS.includes(association.id.toLowerCase());
+  // Admin switch wins; old hardcoded list is only the fallback when the column is empty
+  const isComingSoon = typeof association.coming_soon === 'boolean'
+    ? association.coming_soon
+    : !READY_ASSOCIATIONS.includes(association.id.toLowerCase());
 
   const handleSelect = (assocId, checked) => {
     if (checked && isComingSoon) {
@@ -535,11 +538,13 @@ export const AssociationSelection = ({ formData, setFormData, associationsData, 
   const allAssociations = associationsData || [];
   // Attach disciplineLibrary so sub-components can access it for 4-H city extraction
   allAssociations._disciplineLibrary = disciplineLibrary || [];
+  // Not-live associations are hidden, unless this project already uses one (so saved work still opens)
+  const isVisible = (a) => a.is_live !== false || !!formData.associations?.[a.id];
   const leftAssociations = allAssociations
-    .filter(a => a.position === 'left')
+    .filter(a => a.position === 'left' && isVisible(a))
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
   const rightAssociations = allAssociations
-    .filter(a => a.position === 'right')
+    .filter(a => a.position === 'right' && isVisible(a))
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
 
   // Non-blocking duplicate show-number check (warn but allow).

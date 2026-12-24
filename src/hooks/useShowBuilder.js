@@ -150,7 +150,7 @@ export const useShowBuilder = (showId) => {
         if (associationsRes.error) throw associationsRes.error;
         if (divisionsRes.error) throw divisionsRes.error;
 
-        const formattedDisciplines = disciplinesRes.data.map(d => ({
+        const formattedDisciplines = disciplinesRes.data.filter(d => d.is_live !== false).map(d => ({
           ...d,
           associations: d.association_id ? [{ association_id: d.association_id, sub_association_type: d.sub_association_type }] : []
         }));
@@ -244,7 +244,7 @@ export const useShowBuilder = (showId) => {
     try {
       const { data, error } = await supabase.from('disciplines').select('*').order('sort_order');
       if (error) throw error;
-      const formatted = data.map(d => ({
+      const formatted = data.filter(d => d.is_live !== false).map(d => ({
         ...d,
         associations: d.association_id ? [{ association_id: d.association_id, sub_association_type: d.sub_association_type }] : []
       }));

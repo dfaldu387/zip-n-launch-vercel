@@ -19,15 +19,29 @@ import AdminBackButton from '@/components/admin/AdminBackButton';
 import { DeleteReferenceDialog } from '@/components/admin/DeleteReferenceDialog';
 
 const DivisionForm = ({ division, onSave, onCancel, isSaving, associations }) => {
-    const [formData, setFormData] = useState({ name: '', sort_order: 0, association_id: '' });
-    useEffect(() => { setFormData(division || { name: '', sort_order: 0, association_id: '' }); }, [division]);
+    const [formData, setFormData] = useState({ name: '', sort_order: 0, association_id: '', sub_association_type: null });
+    useEffect(() => { setFormData(division || { name: '', sort_order: 0, association_id: '', sub_association_type: null }); }, [division]);
+    const subTypes = associations.find(a => a.id === formData.association_id)?.sub_association_info?.types || [];
     const handleChange = (field, value) => setFormData(prev => ({ ...prev, [field]: value }));
     const handleSubmit = (e) => { e.preventDefault(); onSave(formData); };
 
     return (
         <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2"><Label htmlFor="name">Division Name</Label><Input id="name" value={formData.name} onChange={e => handleChange('name', e.target.value)} required /></div>
-            <div className="space-y-2"><Label htmlFor="association_id">Association</Label><Select onValueChange={value => handleChange('association_id', value)} value={formData.association_id}><SelectTrigger><SelectValue placeholder="Select association" /></SelectTrigger><SelectContent>{associations.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent></Select></div>
+            <div className="space-y-2"><Label htmlFor="association_id">Association</Label><Select onValueChange={value => setFormData(prev => ({ ...prev, association_id: value, sub_association_type: null }))} value={formData.association_id}><SelectTrigger><SelectValue placeholder="Select association" /></SelectTrigger><SelectContent>{associations.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent></Select></div>
+            {subTypes.length > 0 && (
+                <div className="space-y-2">
+                    <Label>Sub-Type</Label>
+                    <Select onValueChange={value => handleChange('sub_association_type', value === '__none__' ? null : value)} value={formData.sub_association_type || '__none__'}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="__none__">None (all sub-types)</SelectItem>
+                            {subTypes.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                        </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">Each sub-type has its own Open / Amateur / Youth list.</p>
+                </div>
+            )}
             <div className="space-y-2"><Label htmlFor="sort_order">Sort Order</Label><Input id="sort_order" type="number" value={formData.sort_order} onChange={e => handleChange('sort_order', parseInt(e.target.value, 10) || 0)} /></div>
             <DialogFooter><Button type="button" variant="outline" onClick={onCancel}>Cancel</Button><Button type="submit" disabled={isSaving}>{isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Save</Button></DialogFooter>
         </form>
@@ -56,7 +70,7 @@ const AdminDivisionManagementPage = () => {
 
         let query = supabase.from('divisions').select('*, associations(name)', { count: 'exact' });
         if (searchTerm) { query = query.or(`name.ilike.%${searchTerm}%,associations.name.ilike.%${searchTerm}%`); }
-        query = query.order('associations(name)').order('sort_order').order('name').range(from, to);
+        query = query.order('associations(name)').order('sub_association_type', { nullsFirst: true }).order('sort_order').order('name').range(from, to);
 
         const { data, error, count } = await query;
         if (error) { toast({ title: 'Error fetching divisions', description: error.message, variant: 'destructive' }); }
@@ -73,7 +87,15 @@ const AdminDivisionManagementPage = () => {
 
     const handleSaveDivision = async (formData) => {
         setIsSaving(true);
-        const { error } = await supabase.from('divisions').upsert(formData);
+        // Drop the joined "associations" object that the list query adds, it is not a column
+        const { associations: _joined, ...row } = formData;
+        if (!String(row.name || '').trim()) {
+            toast({ title: 'Division name is empty', description: 'Please type a name.', variant: 'destructive' });
+            setIsSaving(false);
+            return;
+        }
+        row.name = row.name.trim();
+        const { error } = await supabase.from('divisions').upsert(row);
         if (error) { toast({ title: 'Error saving division', description: error.message, variant: 'destructive' }); }
         else { toast({ title: 'Division saved!' }); setIsDivisionFormOpen(false); setEditingDivision(null); fetchData(); }
         setIsSaving(false);
@@ -137,12 +159,13 @@ const AdminDivisionManagementPage = () => {
                                 {isLoading ? <div className="flex justify-center py-20"><Loader2 className="h-12 w-12 animate-spin text-primary" /></div> : (
                                     <div className="overflow-x-auto">
                                         <Table>
-                                            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Association</TableHead><TableHead>Sort Order</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+                                            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Association</TableHead><TableHead>Sub-Type</TableHead><TableHead>Sort Order</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
                                             <TableBody>
                                                 {divisions.map(div => (
                                                     <TableRow key={div.id}>
                                                         <TableCell className="font-medium">{div.name}</TableCell>
                                                         <TableCell><Badge variant="secondary">{div.associations?.name || 'N/A'}</Badge></TableCell>
+                                                        <TableCell>{associations.find(a => a.id === div.association_id)?.sub_association_info?.types?.find(t => t.id === div.sub_association_type)?.name || div.sub_association_type || '—'}</TableCell>
                                                         <TableCell>{div.sort_order}</TableCell>
                                                         <TableCell className="text-right">
                                                             <Button variant="ghost" size="icon" onClick={() => openDivisionForm(div)}><Edit className="h-4 w-4" /></Button>

@@ -416,6 +416,11 @@ const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMo
     
     const dualApprovedInfo = getDualApprovedInfo();
 
+    // Sub-type name (e.g. "Pure Bred Arabian") so two rows with the same class name can be told apart
+    const subTypeLabel = pbbDiscipline.sub_association_type
+        ? associationsData?.find(a => a.id === pbbDiscipline.association_id)?.sub_association_info?.types?.find(t => t.id === pbbDiscipline.sub_association_type)?.name
+        : null;
+
     // Check if this accordion is open
     const isAccordionOpen = isOpen === pbbDiscipline.id;
     
@@ -441,6 +446,7 @@ const SortableDisciplineItem = ({ pbbDiscipline, mergedDisciplines, isOpenShowMo
                         </div>
                         <div className="flex-grow text-left min-w-0">
                             <span className="font-semibold text-sm">{pbbDiscipline.name.replace(' at Halter', '')}</span>
+                            {subTypeLabel && <span className="ml-2 text-xs font-semibold text-sky-700 bg-sky-100 border border-sky-200 rounded px-1.5 py-0.5">{subTypeLabel}</span>}
                             <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                                 {divisionCounts.map(item => (
                                     <span key={item.id} className="text-xs text-amber-600 font-medium">{item.abbreviation}</span>
@@ -669,23 +675,34 @@ export const ClassConfiguration = ({ formData, setFormData, isOpenShowMode, asso
 
     const disciplines = formData?.disciplines || [];
 
+    // Disciplines with a real association sub-type (AHA Pure Bred / Half-Bred, PHBA Stock / Pleasure...)
+    // must stay separate rows, otherwise the second sub-type is hidden behind the first.
+    // 4-H cities are not sub-types of this kind, so they keep merging by name.
+    const getGroupKey = (disc) => {
+        const subTypes = associationsData?.find(a => a.id === disc.association_id)?.sub_association_info?.types || [];
+        if (disc.sub_association_type && subTypes.some(t => t.id === disc.sub_association_type)) {
+            return `${disc.name}||${disc.association_id}|${disc.sub_association_type}`;
+        }
+        return disc.name;
+    };
+
     // Group disciplines by name for merging display
     const groupedDisciplines = useMemo(() => {
         const groups = {};
         disciplines.forEach(disc => {
-            const name = disc.name;
+            const name = getGroupKey(disc);
             if (!groups[name]) {
                 groups[name] = [];
             }
             groups[name].push(disc);
         });
         return groups;
-    }, [disciplines]);
+    }, [disciplines, associationsData]);
 
     // Get unique discipline names in order (preserving first occurrence order)
     const uniqueNames = useMemo(() => {
         const seen = new Set();
-        return disciplines.map(d => d.name).filter(name => {
+        return disciplines.map(d => getGroupKey(d)).filter(name => {
             if (seen.has(name)) return false;
             seen.add(name);
             return true;

@@ -83,7 +83,7 @@ export const usePatternHub = (projectId) => {
                 if (disciplinesRes.error) throw disciplinesRes.error;
                 if (divisionsRes.error) throw divisionsRes.error;
     
-                const formattedDisciplines = disciplinesRes.data.map(d => ({
+                const formattedDisciplines = disciplinesRes.data.filter(d => d.is_live !== false).map(d => ({
                   ...d,
                   associations: d.association_id ? [{ association_id: d.association_id, sub_association_type: d.sub_association_type }] : []
                 }));
