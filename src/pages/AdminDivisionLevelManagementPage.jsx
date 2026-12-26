@@ -26,14 +26,31 @@ import { DeleteReferenceDialog } from '@/components/admin/DeleteReferenceDialog'
 const DivisionLevelForm = ({ level, onSave, onCancel, isSaving, divisions, associations = [], availableMedia }) => {
     const [formData, setFormData] = useState({ name: '', sort_order: 0, division_id: '', pattern_media: null });
     const [isUploaderOpen, setIsUploaderOpen] = useState(false);
+    const [assocId, setAssocId] = useState('');
+    const [subType, setSubType] = useState('all');
 
     useEffect(() => {
         if (level) {
             setFormData({ ...level });
+            const div = divisions.find(d => d.id === level.division_id);
+            setAssocId(div?.association_id || '');
+            setSubType(div?.sub_association_type || 'all');
         } else {
             setFormData({ name: '', sort_order: 0, division_id: '', pattern_media: null });
+            setAssocId('');
+            setSubType('all');
         }
-    }, [level]);
+    }, [level, divisions]);
+
+    const assoc = associations.find(a => a.id === assocId);
+    const assocSubTypes = assoc?.sub_association_info?.types || [];
+    const subTypeLabel = (d) => assocSubTypes.find(t => t.id === d.sub_association_type)?.name || d.sub_association_type;
+    const divisionChoices = divisions.filter(d => d.association_id === assocId && (subType === 'all' || (subType === 'none' ? !d.sub_association_type : d.sub_association_type === subType)));
+    // The class screens lay levels out 4 across, in sort order: 1-4 = first row, 5-8 = second row...
+    const sortNum = Math.max(1, formData.sort_order || 1);
+    const gridCol = ((sortNum - 1) % 4) + 1;
+    const gridRow = Math.floor((sortNum - 1) / 4) + 1;
+    const setGridPos = (col, row) => setFormData(prev => ({ ...prev, sort_order: (Math.max(1, row) - 1) * 4 + Math.min(4, Math.max(1, col)) }));
 
     const handleChange = (field, value) => setFormData(prev => ({ ...prev, [field]: value }));
     const handleSubmit = (e) => { e.preventDefault(); onSave(formData); };
@@ -57,11 +74,45 @@ const DivisionLevelForm = ({ level, onSave, onCancel, isSaving, divisions, assoc
         <>
             <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-2"><Label htmlFor="name">Level Name</Label><Input id="name" value={formData.name} onChange={e => handleChange('name', e.target.value)} required /></div>
-                <div className="space-y-2"><Label htmlFor="division_id">Division</Label><Select onValueChange={value => handleChange('division_id', value)} value={formData.division_id}><SelectTrigger><SelectValue placeholder="Select division" /></SelectTrigger><SelectContent>{divisions.map(d => <SelectItem key={d.id} value={d.id}>{d.name} ({associations.find(a => a.id === d.association_id)?.name || 'N/A'})</SelectItem>)}</SelectContent></Select></div>
-                <div className="space-y-2"><Label htmlFor="sort_order">Sort Order</Label><Input id="sort_order" type="number" value={formData.sort_order} onChange={e => handleChange('sort_order', parseInt(e.target.value, 10) || 0)} /></div>
+                <div className="space-y-2">
+                    <Label>1. Association</Label>
+                    <Select onValueChange={v => { setAssocId(v); setSubType('all'); handleChange('division_id', ''); }} value={assocId || undefined}>
+                        <SelectTrigger><SelectValue placeholder="Select association" /></SelectTrigger>
+                        <SelectContent>{associations.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent>
+                    </Select>
+                </div>
+                {assocSubTypes.length > 0 && (
+                    <div className="space-y-2">
+                        <Label>2. Sub-Type</Label>
+                        <Select onValueChange={v => { setSubType(v); handleChange('division_id', ''); }} value={subType}>
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">All sub-types</SelectItem>
+                                {assocSubTypes.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                )}
+                <div className="space-y-2">
+                    <Label htmlFor="division_id">{assocSubTypes.length > 0 ? '3.' : '2.'} Division</Label>
+                    <Select onValueChange={value => handleChange('division_id', value)} value={formData.division_id || undefined} disabled={!assocId}>
+                        <SelectTrigger><SelectValue placeholder={assocId ? 'Select division' : 'Pick an association first'} /></SelectTrigger>
+                        <SelectContent>{divisionChoices.map(d => <SelectItem key={d.id} value={d.id}>{d.name}{subTypeLabel(d) ? ` (${subTypeLabel(d)})` : ''}</SelectItem>)}</SelectContent>
+                    </Select>
+                </div>
+                <div className="space-y-2">
+                    <Label>Where it shows on the class screens</Label>
+                    <div className="grid grid-cols-3 gap-2">
+                        <div><Label htmlFor="grid_col" className="text-xs font-normal">Column (1-4)</Label><Input id="grid_col" type="number" min={1} max={4} value={gridCol} onChange={e => setGridPos(parseInt(e.target.value, 10) || 1, gridRow)} /></div>
+                        <div><Label htmlFor="grid_row" className="text-xs font-normal">Row</Label><Input id="grid_row" type="number" min={1} value={gridRow} onChange={e => setGridPos(gridCol, parseInt(e.target.value, 10) || 1)} /></div>
+                        <div><Label htmlFor="sort_order" className="text-xs font-normal">Sort Order</Label><Input id="sort_order" type="number" value={formData.sort_order} onChange={e => handleChange('sort_order', parseInt(e.target.value, 10) || 0)} /></div>
+                    </div>
+                    <p className="text-xs text-muted-foreground">Levels show 4 across, in Sort Order: 1-4 fill the first row left to right, 5-8 the second row. Column and Row just set the Sort Order for you.</p>
+                </div>
                 
                 <div className="space-y-2">
                     <Label>Pattern Media</Label>
+                    <p className="text-xs text-muted-foreground">Optional. A pattern file (image or PDF) attached to this level, so the level can show its own pattern. Leave it empty if the level has no pattern.</p>
                     <div className="flex items-center gap-2">
                         <Popover>
                             <PopoverTrigger asChild>
@@ -204,6 +255,8 @@ const AdminDivisionLevelManagementPage = () => {
     const [deletingLevel, setDeletingLevel] = useState(null);
     const [page, setPage] = useState(0);
     const [count, setCount] = useState(0);
+    const [associationFilter, setAssociationFilter] = useState('all');
+    const [divisionFilter, setDivisionFilter] = useState('all');
     const RPP = 10;
 
     const fetchData = useCallback(async () => {
@@ -212,7 +265,13 @@ const AdminDivisionLevelManagementPage = () => {
         const to = from + RPP - 1;
 
         let query = supabase.from('division_levels').select('*, divisions(*)', { count: 'exact' });
-        if (searchTerm) { query = query.or(`name.ilike.%${searchTerm}%`); }
+        if (searchTerm) { query = query.ilike('name', `%${searchTerm.replace(/[,()%*]/g, ' ').trim()}%`); }
+        if (divisionFilter !== 'all') { query = query.eq('division_id', divisionFilter); }
+        else if (associationFilter !== 'all') {
+            const { data: assocDivs } = await supabase.from('divisions').select('id').eq('association_id', associationFilter);
+            const ids = (assocDivs || []).map(d => d.id);
+            query = query.in('division_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
+        }
         query = query.order('sort_order').order('name').range(from, to);
 
         const { data, error, count } = await query;
@@ -223,7 +282,7 @@ const AdminDivisionLevelManagementPage = () => {
         if (divisionsError) { toast({ title: 'Error fetching divisions', description: divisionsError.message, variant: 'destructive' }); }
         else { setDivisions(divisionsData); }
 
-        const { data: assocData } = await supabase.from('associations').select('id, name').order('name');
+        const { data: assocData } = await supabase.from('associations').select('id, name, sub_association_info').order('name');
         if (assocData) { setAssociations(assocData); }
 
         const { data: mediaData, error: mediaError } = await supabase.from('association_assets').select('id, file_name, file_url').limit(1000);
@@ -231,13 +290,26 @@ const AdminDivisionLevelManagementPage = () => {
         else { setAvailableMedia(mediaData); }
 
         setIsLoading(false);
-    }, [toast, page, searchTerm]);
+    }, [toast, page, searchTerm, associationFilter, divisionFilter]);
 
     useEffect(() => { fetchData(); }, [fetchData]);
 
     const handleSaveLevel = async (formData) => {
         setIsSaving(true);
-        const { error } = await supabase.from('division_levels').upsert(formData);
+        // Drop the joined "divisions" object that the list query adds, it is not a column
+        const { divisions: _joined, ...row } = formData;
+        if (!String(row.name || '').trim()) {
+            toast({ title: 'Level name is empty', description: 'Please type a name.', variant: 'destructive' });
+            setIsSaving(false);
+            return;
+        }
+        if (!row.division_id) {
+            toast({ title: 'Pick a division', description: 'Choose the association, sub-type and division first.', variant: 'destructive' });
+            setIsSaving(false);
+            return;
+        }
+        row.name = row.name.trim();
+        const { error } = await supabase.from('division_levels').upsert(row);
         if (error) { toast({ title: 'Error saving level', description: error.message, variant: 'destructive' }); }
         else { toast({ title: 'Level saved!' }); setIsLevelFormOpen(false); setEditingLevel(null); fetchData(); }
         setIsSaving(false);
@@ -270,6 +342,8 @@ const AdminDivisionLevelManagementPage = () => {
 
     const openLevelForm = (level = null) => { setEditingLevel(level); setIsLevelFormOpen(true); };
     const totalPages = Math.ceil(count / RPP);
+    const subTypeName = (d) => associations.find(a => a.id === d.association_id)?.sub_association_info?.types?.find(t => t.id === d.sub_association_type)?.name || d.sub_association_type;
+    const filterDivisions = associationFilter === 'all' ? [] : divisions.filter(d => d.association_id === associationFilter);
 
     return (
         <>
@@ -289,8 +363,22 @@ const AdminDivisionLevelManagementPage = () => {
 
                         <Card>
                             <CardHeader>
-                                <div className="flex justify-between items-center">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
                                     <CardTitle>All Levels ({count})</CardTitle>
+                                    <Select value={associationFilter} onValueChange={v => { setAssociationFilter(v); setDivisionFilter('all'); setPage(0); }}>
+                                        <SelectTrigger className="w-full sm:w-52"><SelectValue placeholder="All associations" /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">All associations</SelectItem>
+                                            {associations.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
+                                    <Select value={divisionFilter} onValueChange={v => { setDivisionFilter(v); setPage(0); }} disabled={associationFilter === 'all'}>
+                                        <SelectTrigger className="w-full sm:w-52"><SelectValue placeholder="All divisions" /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">{associationFilter === 'all' ? 'Division (pick an association)' : 'All divisions'}</SelectItem>
+                                            {filterDivisions.map(d => <SelectItem key={d.id} value={d.id}>{d.name}{subTypeName(d) ? ` (${subTypeName(d)})` : ''}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
                                     <div className="relative w-full sm:max-w-sm">
                                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                         <Input placeholder="Search levels..." className="pl-9" value={searchTerm} onChange={e => { setSearchTerm(e.target.value); setPage(0); }} />
@@ -301,12 +389,12 @@ const AdminDivisionLevelManagementPage = () => {
                                 {isLoading ? <div className="flex justify-center py-20"><Loader2 className="h-12 w-12 animate-spin text-primary" /></div> : (
                                     <div className="overflow-x-auto">
                                         <Table>
-                                            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Division</TableHead><TableHead>Association</TableHead><TableHead>Sort Order</TableHead><TableHead>Pattern Media</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+                                            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Division</TableHead><TableHead>Association</TableHead><TableHead>Sort Order</TableHead><TableHead title="Optional pattern file (image or PDF) attached to this level">Pattern Media</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
                                             <TableBody>
                                                 {levels.map(level => (
                                                     <TableRow key={level.id}>
                                                         <TableCell className="font-medium">{level.name}</TableCell>
-                                                        <TableCell><Badge variant="outline">{level.divisions?.name || 'N/A'}</Badge></TableCell>
+                                                        <TableCell><Badge variant="outline">{level.divisions?.name || 'N/A'}</Badge>{level.divisions && subTypeName(level.divisions) && <span className="ml-2 text-xs text-muted-foreground">{subTypeName(level.divisions)}</span>}</TableCell>
                                                         <TableCell><Badge variant="secondary">{associations.find(a => a.id === level.divisions?.association_id)?.name || 'N/A'}</Badge></TableCell>
                                                         <TableCell>{level.sort_order}</TableCell>
                                                         <TableCell>

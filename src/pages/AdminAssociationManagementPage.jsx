@@ -165,6 +165,8 @@ const AdminAssociationManagementPage = () => {
     const [renameConfirm, setRenameConfirm] = useState(null);
     const [page, setPage] = useState(0);
     const [count, setCount] = useState(0);
+    const [statusFilter, setStatusFilter] = useState('all');
+    const [columnFilter, setColumnFilter] = useState('all');
     const RPP = 10;
 
     const fetchData = useCallback(async () => {
@@ -174,7 +176,13 @@ const AdminAssociationManagementPage = () => {
 
         let assocQuery = supabase.from('associations').select('*', { count: 'exact' });
         if (searchTerm) { assocQuery = assocQuery.or(`name.ilike.%${searchTerm}%,id.ilike.%${searchTerm}%`); }
-        assocQuery = assocQuery.order('name').range(from, to);
+        if (statusFilter === 'live') assocQuery = assocQuery.neq('is_live', false);
+        else if (statusFilter === 'off') assocQuery = assocQuery.eq('is_live', false);
+        else if (statusFilter === 'soon') assocQuery = assocQuery.eq('coming_soon', true);
+        if (columnFilter === 'left') assocQuery = assocQuery.eq('position', 'left');
+        else if (columnFilter === 'right') assocQuery = assocQuery.neq('position', 'left');
+        // Column 1, then Column 2, each in its "Order in column" number: same order the selection screens use
+        assocQuery = assocQuery.order('position', { ascending: true, nullsFirst: false }).order('sort_order').order('name').range(from, to);
         const { data: assocs, error: assocError, count: assocCount } = await assocQuery;
 
         if (assocError) { toast({ title: 'Error fetching associations', description: assocError.message, variant: 'destructive' }); setIsLoading(false); return; }
@@ -194,7 +202,7 @@ const AdminAssociationManagementPage = () => {
         setAssociations(fullData);
         setCount(assocCount);
         setIsLoading(false);
-    }, [toast, page, searchTerm]);
+    }, [toast, page, searchTerm, statusFilter, columnFilter]);
 
     useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -354,9 +362,28 @@ const AdminAssociationManagementPage = () => {
                             <CardHeader>
                                 <div className="flex justify-between items-center">
                                     <CardTitle>All Associations ({count})</CardTitle>
-                                    <div className="relative w-full sm:max-w-sm">
-                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                                        <Input placeholder="Search..." className="pl-9" value={searchTerm} onChange={e => { setSearchTerm(e.target.value); setPage(0); }} />
+                                    <div className="flex flex-wrap items-center gap-2 justify-end">
+                                        <Select value={statusFilter} onValueChange={v => { setStatusFilter(v); setPage(0); }}>
+                                            <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="all">Live + Not live</SelectItem>
+                                                <SelectItem value="live">Live only</SelectItem>
+                                                <SelectItem value="off">Not live only</SelectItem>
+                                                <SelectItem value="soon">Coming Soon only</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                        <Select value={columnFilter} onValueChange={v => { setColumnFilter(v); setPage(0); }}>
+                                            <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="all">All columns</SelectItem>
+                                                <SelectItem value="left">Column 1 (left)</SelectItem>
+                                                <SelectItem value="right">Column 2 (right)</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                        <div className="relative w-full sm:w-64">
+                                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                            <Input placeholder="Search..." className="pl-9" value={searchTerm} onChange={e => { setSearchTerm(e.target.value); setPage(0); }} />
+                                        </div>
                                     </div>
                                 </div>
                             </CardHeader>

@@ -61,6 +61,8 @@ const AdminDivisionManagementPage = () => {
     const [deletingDivision, setDeletingDivision] = useState(null);
     const [page, setPage] = useState(0);
     const [count, setCount] = useState(0);
+    const [associationFilter, setAssociationFilter] = useState('all');
+    const [subTypeFilter, setSubTypeFilter] = useState('all');
     const RPP = 10;
 
     const fetchData = useCallback(async () => {
@@ -79,6 +81,9 @@ const AdminDivisionManagementPage = () => {
                 ? query.or(`name.ilike.%${safe}%,association_id.in.(${ids.join(',')})`)
                 : query.ilike('name', `%${safe}%`);
         }
+        if (associationFilter !== 'all') query = query.eq('association_id', associationFilter);
+        if (subTypeFilter === 'none') query = query.is('sub_association_type', null);
+        else if (subTypeFilter !== 'all') query = query.eq('sub_association_type', subTypeFilter);
         query = query.order('associations(name)').order('sub_association_type', { nullsFirst: true }).order('sort_order').order('name').range(from, to);
 
         const { data, error, count } = await query;
@@ -90,7 +95,7 @@ const AdminDivisionManagementPage = () => {
         else { setAssociations(associationsData); }
 
         setIsLoading(false);
-    }, [toast, page, searchTerm]);
+    }, [toast, page, searchTerm, associationFilter, subTypeFilter]);
 
     useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -137,6 +142,7 @@ const AdminDivisionManagementPage = () => {
 
     const openDivisionForm = (div = null) => { setEditingDivision(div); setIsDivisionFormOpen(true); };
     const totalPages = Math.ceil(count / RPP);
+    const filterSubTypes = associations.find(a => a.id === associationFilter)?.sub_association_info?.types || [];
 
     return (
         <>
@@ -156,8 +162,23 @@ const AdminDivisionManagementPage = () => {
 
                         <Card>
                             <CardHeader>
-                                <div className="flex justify-between items-center">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
                                     <CardTitle>All Divisions ({count})</CardTitle>
+                                    <Select value={associationFilter} onValueChange={v => { setAssociationFilter(v); setSubTypeFilter('all'); setPage(0); }}>
+                                        <SelectTrigger className="w-full sm:w-52"><SelectValue placeholder="All associations" /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">All associations</SelectItem>
+                                            {associations.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
+                                    <Select value={subTypeFilter} onValueChange={v => { setSubTypeFilter(v); setPage(0); }} disabled={filterSubTypes.length === 0}>
+                                        <SelectTrigger className="w-full sm:w-52"><SelectValue placeholder="All sub-types" /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">{filterSubTypes.length === 0 ? 'Sub-type (pick an association)' : 'All sub-types'}</SelectItem>
+                                            <SelectItem value="none">No sub-type</SelectItem>
+                                            {filterSubTypes.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
                                     <div className="relative w-full sm:max-w-sm">
                                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                         <Input placeholder="Search divisions..." className="pl-9" value={searchTerm} onChange={e => { setSearchTerm(e.target.value); setPage(0); }} />

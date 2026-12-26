@@ -269,7 +269,7 @@ const AdminDisciplineManagementPage = () => {
                                 {isLoading ? <div className="flex justify-center py-20"><Loader2 className="h-12 w-12 animate-spin text-primary" /></div> : (
                                     <div className="overflow-x-auto">
                                         <Table>
-                                            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Type</TableHead><TableHead>Live</TableHead><TableHead>Association</TableHead><TableHead>Sub-Type</TableHead><TableHead>Sort</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+                                            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Type</TableHead><TableHead>Live</TableHead><TableHead>Association</TableHead><TableHead>Sub-Type</TableHead><TableHead>Open Divisions</TableHead><TableHead>Sort</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
                                             <TableBody>
                                                 {disciplines.map(d => (
                                                     <TableRow key={d.id}>
@@ -280,6 +280,7 @@ const AdminDisciplineManagementPage = () => {
                                                             {d.association_id ? <Badge variant="secondary">{associations.find(a => a.id === d.association_id)?.name || d.association_id}</Badge> : 'None'}
                                                         </TableCell>
                                                         <TableCell>{associations.find(a => a.id === d.association_id)?.sub_association_info?.types?.find(t => t.id === d.sub_association_type)?.name || d.sub_association_type || 'N/A'}</TableCell>
+                                                        <TableCell>{d.open_divisions ? <Badge variant="secondary">Yes</Badge> : <span className="text-muted-foreground">No</span>}</TableCell>
                                                         <TableCell>{d.sort_order}</TableCell>
                                                         <TableCell className="text-right">
                                                             <Button variant="ghost" size="icon" onClick={() => openForm(d)}><Edit className="h-4 w-4" /></Button>
