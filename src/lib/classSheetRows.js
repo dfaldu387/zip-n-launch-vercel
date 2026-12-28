@@ -2,6 +2,7 @@
 import { scorecardOf } from '@/lib/scoringLive';
 import { formatScore } from '@/lib/scoringSheetInfo';
 import { runSeconds } from '@/lib/scoringRunTime';
+import { compareClassNumbers } from '@/lib/showBillUtils';
 
 // "Judge A – Brian": the letter follows the judge's position in the class (A, B, C...).
 export const judgeTitle = (index, name) => {
@@ -118,6 +119,6 @@ export const groupPublicClasses = (publicSheets) => {
       judges: ordered.map((p) => ({ key: `${classKey}#${p.judgeIndex}`, judgeName: p.judgeName })),
       sheets: ordered.map((p) => ({ maneuvers: p.maneuvers || [], ownNumbers: p.ownNumbers, showTotals: p.showTotals, lines: p.lines || [], done: true })),
     };
-  }).sort((a, b) => (a.info.classNumber ?? 1e9) - (b.info.classNumber ?? 1e9)
+  }).sort((a, b) => compareClassNumbers(a.info.classNumber, b.info.classNumber)
     || `${a.info.discipline} ${a.info.division} ${a.info.go || ''}`.localeCompare(`${b.info.discipline} ${b.info.division} ${b.info.go || ''}`, undefined, { numeric: true }));
 };

@@ -9,6 +9,7 @@ import ShowBuilderSteps from '@/components/show-builder/ShowBuilderSteps';
 import { Step1_ShowAssociations } from '@/components/show-builder/Step1_ShowAssociations';
 import { Step2_ClassesAndDivisions } from '@/components/pbb/Step2_ClassesAndDivisions';
 import { ClassConfiguration } from '@/components/pbb/ClassConfiguration';
+import GoNamingSelect from '@/components/show-builder/GoNamingSelect';
 import { Step3_ArenasAndDates } from '@/components/show-builder/Step3_ArenasAndDates';
 import { Step3_ConfigureDivisions } from '@/components/show-builder/Step3_ConfigureDivisions';
 import { Step4_ShowDetails } from '@/components/show-builder/Step4_ShowDetails';
@@ -138,6 +139,7 @@ const CreateShowPage = () => {
                                             staff: pd.staff || prev.staff,
                                             showBill: pd.showBill || prev.showBill,
                                             layoutSettings: pd.layoutSettings || prev.layoutSettings,
+                                            goNaming: pd.goNaming || prev.goNaming,
                                         }));
                                         // Silent link — no popup
                                     }
@@ -175,6 +177,7 @@ const CreateShowPage = () => {
                                             <CardDescription className="text-sm">Drag to reorder, expand to pick the divisions and add dates for each class. Patterns are grouped in the Pattern Book Builder.</CardDescription>
                                         </CardHeader>
                                         <CardContent>
+                                            <GoNamingSelect formData={formData} setFormData={setFormData} />
                                             <ClassConfiguration
                                                 formData={formData}
                                                 setFormData={setFormData}

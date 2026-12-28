@@ -52,7 +52,7 @@ const PublicScheduleCard = ({ schedule, publicPage }) => {
   const nameById = {};
   getAllClassItems({ disciplines: schedule.disciplines || [] }).forEach(c => {
     nameById[c.id] = c.name;
-    nameById[c.divisionId] = c.name;
+    nameById[c.divisionId] ??= c.name; // Go 1 wins for plain ids
   });
 
   return (
@@ -73,14 +73,14 @@ const PublicScheduleCard = ({ schedule, publicPage }) => {
                   <ul className="space-y-1 text-sm text-muted-foreground">
                     {arena.items.map(item => {
                       if (item.type === 'classBox') {
-                        const names = (item.classes || []).map(id => nameById[id]).filter(Boolean);
+                        const names = (item.classes || []).map(id => item.classLabels?.[id] || nameById[id]).filter(Boolean);
                         // A box with no title of its own is named after its first class;
                         // list the classes only when they add something to the title.
                         const title = item.title || names[0] || 'Class';
-                        const extra = names.filter(n => n !== title);
+                        const extra = names.length > 1 ? names.filter(n => n !== title) : [];
                         return (
                           <li key={item.id}>
-                            <span className="text-foreground">{item.number ? `${item.number}. ` : ''}{title}</span>
+                            <span className="text-foreground">{item.number ? `${item.number}. ` : ''}{title}{item.tag && !item.noTag ? ` - ${item.tag}` : ''}</span>
                             {extra.length > 0 && <span> — {extra.join(', ')}</span>}
                           </li>
                         );

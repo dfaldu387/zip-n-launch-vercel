@@ -10,7 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { GripVertical, Undo2, Redo2, CalendarDays, X, CopyPlus, AlertTriangle, ChevronDown, ChevronRight, Lock, Unlock, Clock, Plus, Coffee, FileText, Megaphone, Grip, MapPin, Building2, Award, Stethoscope, CircleDot, HeartHandshake, ArrowDownToLine, Warehouse } from 'lucide-react';
+import { GripVertical, Undo2, Redo2, CalendarDays, X, CopyPlus, AlertTriangle, ChevronDown, ChevronRight, Lock, Unlock, Clock, Plus, Coffee, FileText, Megaphone, Grip, MapPin, MoreVertical, ArrowUpToLine, ArrowUp, ArrowDown, Building2, Award, Stethoscope, CircleDot, HeartHandshake, ArrowDownToLine, Warehouse } from 'lucide-react';
 import { isLocationOpenOn } from '@/components/show-builder/Step3_ArenasAndDates';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { v4 as uuidv4 } from 'uuid';
@@ -26,6 +26,7 @@ import {
     findItemLocation,
     toLocalDateStr,
 } from '@/lib/showBillUtils';
+import { syncShowBill, moveArena, getBoxTag } from '@/lib/scheduleLines';
 
 const MAX_UNDO = 50;
 
@@ -45,7 +46,7 @@ const SortableClassCard = ({ item, allClassItems, associationsData, dayDate, onR
     };
 
     const classDetails = (item.classes || []).map(cid => allClassItems.find(c => c.id === cid || c.divisionId === cid)).filter(Boolean);
-    const firstAssoc = classDetails[0] && associationsData?.find(a => a.id === classDetails[0].assocId);
+    const tag = getBoxTag(item, allClassItems, associationsData);
     // Warn only: the planner's order is never changed for them.
     const offDay = classesOffDay(classDetails, dayDate);
 
@@ -82,13 +83,14 @@ const SortableClassCard = ({ item, allClassItems, associationsData, dayDate, onR
                 isSelected && 'ring-2 ring-primary',
             )}
         >
-            <Checkbox
-                checked={isSelected}
-                onCheckedChange={() => onToggleSelection?.(item.id)}
-                onClick={(e) => e.stopPropagation()}
-                onPointerDown={(e) => e.stopPropagation()}
-                className="h-3.5 w-3.5 shrink-0"
-            />
+            {/* padded so the small box is easy to hit */}
+            <label className="shrink-0 -m-1.5 p-1.5 flex cursor-pointer" onPointerDown={(e) => e.stopPropagation()}>
+                <Checkbox
+                    checked={isSelected}
+                    onCheckedChange={() => onToggleSelection?.(item.id)}
+                    className="h-3.5 w-3.5 shrink-0"
+                />
+            </label>
             {isLocked ? (
                 <div className="shrink-0">
                     <Lock className="h-3.5 w-3.5 text-amber-500" />
@@ -121,10 +123,10 @@ const SortableClassCard = ({ item, allClassItems, associationsData, dayDate, onR
             {item.isSecondGo && (
                 <Badge variant="secondary" className="text-[10px] px-1 py-0 shrink-0">2nd Go</Badge>
             )}
-            {firstAssoc && (
-                <span className="text-xs text-muted-foreground shrink-0">({firstAssoc.abbreviation})</span>
+            {tag && (
+                <span className="text-xs text-muted-foreground shrink-0">({tag})</span>
             )}
-            {!item.isSecondGo && (
+            {!item.isSecondGo && !classDetails.some(c => c.goNumber) && (
                 <button
                     type="button"
                     className="h-5 w-5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity rounded hover:bg-primary/10 flex items-center justify-center"
@@ -283,7 +285,7 @@ const ArenaEndDropZone = ({ dayId, arenaId }) => {
 };
 
 // ─── Arena drop zone with close toggle ──────────────────────────
-const ArenaContainer = ({ arena, dayId, dayDate, allClassItems, associationsData, onRemoveItem, onUpdateTitle, onAddSecondGo, onUpdateArenaStartTime, onAddNonClassItem, isClosed, onToggleClosed, selectedArenaItemIds, onToggleArenaItemSelection, isCollapsed, onToggleCollapsed, lockedItemIds, onToggleLock }) => {
+const ArenaContainer = ({ arena, dayId, dayDate, allClassItems, associationsData, onRemoveItem, onUpdateTitle, onAddSecondGo, onUpdateArenaStartTime, onAddNonClassItem, isClosed, onToggleClosed, selectedArenaItemIds, onToggleArenaItemSelection, isCollapsed, onToggleCollapsed, lockedItemIds, onToggleLock, onMoveArena, isFirstArena, isLastArena }) => {
     const { setNodeRef, isOver } = useDroppable({
         id: `droppable-${dayId}-${arena.id}`,
         data: { dayId, arenaId: arena.id, origin: 'arena-zone' },
@@ -369,6 +371,26 @@ const ArenaContainer = ({ arena, dayId, dayDate, allClassItems, associationsData
                     onClick={(e) => e.stopPropagation()}
                     className="scale-75"
                 />
+                <div onClick={(e) => e.stopPropagation()}>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-7 w-7" title="Move arena">
+                                <MoreVertical className="h-4 w-4" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            <DropdownMenuItem disabled={isFirstArena} onClick={() => onMoveArena?.(arena.id, 'top')}>
+                                <ArrowUpToLine className="h-4 w-4 mr-2" /> Move to top
+                            </DropdownMenuItem>
+                            <DropdownMenuItem disabled={isFirstArena} onClick={() => onMoveArena?.(arena.id, 'up')}>
+                                <ArrowUp className="h-4 w-4 mr-2" /> Move up
+                            </DropdownMenuItem>
+                            <DropdownMenuItem disabled={isLastArena} onClick={() => onMoveArena?.(arena.id, 'down')}>
+                                <ArrowDown className="h-4 w-4 mr-2" /> Move down
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
             </div>
 
             {!isClosed ? (
@@ -468,7 +490,7 @@ const ArenaContainer = ({ arena, dayId, dayDate, allClassItems, associationsData
 // Within the discipline, go1Date is the source of truth; divisionDates is a
 // legacy fallback.
 function getClassAssignedDate(classId, formData) {
-    const [discPart, divPart] = classId.includes('::')
+    const [discPart, divPart, goPart] = classId.includes('::')
         ? classId.split('::')
         : [null, classId];
     const disciplines = formData.disciplines || [];
@@ -476,6 +498,7 @@ function getClassAssignedDate(classId, formData) {
         (discPart && disciplines.find(d => d.id === discPart)) ||
         disciplines.find(d => (d.divisionOrder || []).includes(divPart));
     if (!disc) return null;
+    if (goPart === 'go2') return disc.divisionGos?.[divPart]?.go2Date || null;
     return disc.divisionGos?.[divPart]?.go1Date || disc.divisionDates?.[divPart] || null;
 }
 
@@ -615,6 +638,14 @@ export const Step3_ConfigureDivisions = ({ formData, setFormData, associationsDa
             return { ...prev, showBill: { ...prev.showBill, days: syncedDays } };
         });
     }, [formData.showBill, formData.arenas, formData.startDate, formData.endDate, setFormData]);
+
+    // Go 2 on/off, go names, arena order and sub-type tags -> update the schedule to match
+    useEffect(() => {
+        setFormData(prev => {
+            const next = syncShowBill(prev, associationsData);
+            return next === prev.showBill ? prev : { ...prev, showBill: next };
+        });
+    }, [formData.showBill, formData.disciplines, formData.arenas, formData.goNaming, formData.layoutSettings, associationsData, setFormData]);
 
     // Set default active day
     useEffect(() => {
@@ -762,10 +793,19 @@ export const Step3_ConfigureDivisions = ({ formData, setFormData, associationsDa
         const arena = day?.arenas.find(a => a.id === loc.arenaId);
         if (arena) {
             const item = arena.items.find(i => i.id === itemId);
-            if (item) item.title = newTitle;
+            if (item) {
+                item.title = newTitle;
+                if (item.type === 'classBox') item.customTitle = true;
+            }
         }
         setShowBill(sb);
     }, [showBill, setShowBill]);
+
+    // Reordering arenas here is the same order as in Arenas & Dates, so it applies to every day
+    const handleMoveArena = useCallback((arenaId, where) => {
+        const visibleIds = activeDay?.arenas.map(a => a.id);
+        setFormData(prev => ({ ...prev, arenas: moveArena(prev.arenas, arenaId, where, visibleIds) }));
+    }, [activeDay, setFormData]);
 
     // Add Second Go for a class item
     const handleAddSecondGo = useCallback((itemId) => {
@@ -1182,7 +1222,7 @@ export const Step3_ConfigureDivisions = ({ formData, setFormData, associationsDa
                                 {activeDay ? (
                                     <div className="space-y-4">
                                         {activeDay.arenas.length > 0 ? (
-                                            activeDay.arenas.map(arena => {
+                                            activeDay.arenas.map((arena, arenaIndex) => {
                                                 const arenaKey = `${activeDay.id}::${arena.id}`;
                                                 const isClosed = !!(showBill.closedArenas || {})[arenaKey];
                                                 return (
@@ -1206,6 +1246,9 @@ export const Step3_ConfigureDivisions = ({ formData, setFormData, associationsDa
                                                         onToggleCollapsed={() => setCollapsedArenas(prev => ({ ...prev, [arenaKey]: !prev[arenaKey] }))}
                                                         lockedItemIds={lockedItemIds}
                                                         onToggleLock={toggleItemLock}
+                                                        onMoveArena={handleMoveArena}
+                                                        isFirstArena={arenaIndex === 0}
+                                                        isLastArena={arenaIndex === activeDay.arenas.length - 1}
                                                     />
                                                 );
                                             })
@@ -1297,8 +1340,7 @@ export const Step3_ConfigureDivisions = ({ formData, setFormData, associationsDa
                                 </p>
                                 <div className="rounded-md border bg-muted/50 p-3 space-y-1 max-h-40 overflow-y-auto">
                                     {pendingDrop?.mismatches.map(m => {
-                                        const disc = (formData.disciplines || []).find(d => (d.divisionOrder || []).includes(m.classId));
-                                        const name = disc?.divisionPrintTitles?.[m.classId] || m.classId;
+                                        const name = allClassItems.find(c => c.id === m.classId || c.divisionId === m.classId)?.name || m.classId;
                                         return (
                                             <div key={m.classId} className="flex items-center justify-between text-sm">
                                                 <span className="font-medium truncate mr-2">{name}</span>

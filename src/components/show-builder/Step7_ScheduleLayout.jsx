@@ -14,6 +14,8 @@ import BackgroundManager from '@/components/BackgroundManager';
 import { useToast } from '@/components/ui/use-toast';
 import { Checkbox } from '@/components/ui/checkbox';
 import { getAllClassItems, getUnplacedClasses, initializeShowBill, renumberShowBill, getLocationHoursLines } from '@/lib/showBillUtils';
+import { syncShowBill, getBoxTag, getClassTag, findClass, editLine, editClassLine, setCustomNumber, countCustomNumbers, clearCustomNumbers } from '@/lib/scheduleLines';
+import EditableText from '@/components/show-builder/show-bill/EditableText';
 import { generateShowBillPdf } from '@/lib/showBillPdfGenerator';
 
 const DEFAULT_LAYOUT = {
@@ -23,6 +25,7 @@ const DEFAULT_LAYOUT = {
   showAssociations: true,
   showDayHeaders: true,
   showArenaHeaders: true,
+  newPagePerDay: false,
   daySeparatorStyle: 'boxed',
   arenaSeparatorStyle: 'line',
   lineSpacing: 'normal',
@@ -250,7 +253,7 @@ const CoverPageControls = ({ settings, update }) => {
 };
 
 // --- Layout Controls Panel ---
-const LayoutControls = ({ settings, onChange, onExportPdf, onReset, exportDisabled = false, locations = [] }) => {
+const LayoutControls = ({ settings, onChange, onExportPdf, onReset, exportDisabled = false, locations = [], customNumberCount = 0, onClearNumbers }) => {
   const update = (key, value) => onChange({ ...settings, [key]: value });
   const hoursIds = settings.hoursLocationIds || [];
   const toggleHoursLocation = (id, checked) => {
@@ -365,6 +368,14 @@ const LayoutControls = ({ settings, onChange, onExportPdf, onReset, exportDisabl
                       placeholder="1"
                     />
                   </div>
+                  <p className="text-xs text-muted-foreground">
+                    Custom numbers: click any number in the preview and type your own. The classes after it carry on from your number.
+                  </p>
+                  {customNumberCount > 0 && (
+                    <Button variant="outline" size="sm" className="w-full text-xs" onClick={onClearNumbers}>
+                      <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Clear my numbers ({customNumberCount})
+                    </Button>
+                  )}
                 </>
               )}
             </AccordionContent>
@@ -393,6 +404,10 @@ const LayoutControls = ({ settings, onChange, onExportPdf, onReset, exportDisabl
                 </>
               )}
               <hr className="border-border" />
+              <div className="flex items-center justify-between">
+                <Label htmlFor="newPagePerDay" className="text-sm">Start each day on a new page</Label>
+                <Switch id="newPagePerDay" checked={!!settings.newPagePerDay} onCheckedChange={(v) => update('newPagePerDay', v)} />
+              </div>
               <div className="flex items-center justify-between">
                 <Label htmlFor="showDayHeaders" className="text-sm">Show day headers</Label>
                 <Switch id="showDayHeaders" checked={settings.showDayHeaders} onCheckedChange={(v) => update('showDayHeaders', v)} />
@@ -538,7 +553,7 @@ const SPACING_MAP = { compact: 'space-y-0.5', normal: 'space-y-1.5', relaxed: 's
 const ITEM_PADDING_MAP = { compact: 'py-0.5', normal: 'py-1', relaxed: 'py-2' };
 
 // --- Live Preview ---
-const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, locations = [] }) => {
+const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, locations = [], onEditLine, onEditClassLine, onEditNumber }) => {
   if (!showBill) return <p className="text-muted-foreground text-center py-10">No schedule data yet.</p>;
 
   const header = showBill.header || {};
@@ -546,18 +561,6 @@ const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, 
   const headerFontSize = FONT_SIZE_HEADER_MAP[settings.fontSize] || FONT_SIZE_HEADER_MAP.medium;
   const dayFontSize = FONT_SIZE_DAY_MAP[settings.fontSize] || FONT_SIZE_DAY_MAP.medium;
   const itemPadding = ITEM_PADDING_MAP[settings.lineSpacing] || ITEM_PADDING_MAP.normal;
-
-  const getAssocTags = (classIds) => {
-    const uniqueAssocs = new Set();
-    (classIds || []).forEach(cid => {
-      const cls = allClassItems.find(c => c.divisionId === cid || c.id === cid);
-      if (cls) {
-        const assoc = associationsData?.find(a => a.id === cls.assocId);
-        uniqueAssocs.add(assoc?.abbreviation || cls.assocId);
-      }
-    });
-    return Array.from(uniqueAssocs);
-  };
 
   const numberedBill = useMemo(() => {
     const sb = JSON.parse(JSON.stringify(showBill));
@@ -584,6 +587,39 @@ const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, 
   }, [settings.background]);
 
   const bgImageUrl = settings.background?.type === 'image' ? settings.background.value : null;
+
+  const lineProps = (item) => ({ value: item.title || '', onSave: (text) => onEditLine(item.id, text) });
+  const numberCell = (item) => settings.showNumbers && item.number && (
+    <EditableText
+      value={String(item.number)}
+      onSave={(text) => onEditNumber(item.id, text)}
+      title="Click to type your own number"
+      className={`${fontSize} font-bold text-gray-800 min-w-8 text-right shrink-0`}
+    >
+      {item.number}.
+    </EditableText>
+  );
+
+  const showHeaderBlock = settings.showHeader && (
+        <div className="text-center mb-4">
+          <h2 className={`font-bold ${headerFontSize === 'text-lg' ? 'text-xl' : headerFontSize === 'text-xl' ? 'text-2xl' : 'text-lg'}`}>
+            {header.showName || 'Show Bill'}
+          </h2>
+          {settings.showVenue && header.venue && (
+            <p className={`${fontSize} text-gray-600 mt-0.5`}>{header.venue}</p>
+          )}
+          {header.dates && (
+            <p className={`${fontSize} text-gray-600`}>{header.dates}</p>
+          )}
+          {settings.showJudges && header.judges?.length > 0 && (
+            <p className={`${fontSize} text-gray-500 mt-0.5`}>Judges: {header.judges.join(', ')}</p>
+          )}
+          {header.customText && (
+            <p className={`${fontSize} text-gray-400 italic mt-0.5`}>{header.customText}</p>
+          )}
+          <hr className="mt-3 border-gray-800 border-t-2" />
+        </div>
+  );
 
   return (
     <div
@@ -657,32 +693,23 @@ const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, 
         );
       })()}
 
-      {/* Header */}
-      {settings.showHeader && (
-        <div className="text-center mb-4">
-          <h2 className={`font-bold ${headerFontSize === 'text-lg' ? 'text-xl' : headerFontSize === 'text-xl' ? 'text-2xl' : 'text-lg'}`}>
-            {header.showName || 'Show Bill'}
-          </h2>
-          {settings.showVenue && header.venue && (
-            <p className={`${fontSize} text-gray-600 mt-0.5`}>{header.venue}</p>
-          )}
-          {header.dates && (
-            <p className={`${fontSize} text-gray-600`}>{header.dates}</p>
-          )}
-          {settings.showJudges && header.judges?.length > 0 && (
-            <p className={`${fontSize} text-gray-500 mt-0.5`}>Judges: {header.judges.join(', ')}</p>
-          )}
-          {header.customText && (
-            <p className={`${fontSize} text-gray-400 italic mt-0.5`}>{header.customText}</p>
-          )}
-          <hr className="mt-3 border-gray-800 border-t-2" />
-        </div>
-      )}
+      {showHeaderBlock}
 
       {/* Days - with column support */}
-      <div style={columnCount > 1 ? { columnCount, columnGap: '2rem' } : undefined}>
+      <div style={columnCount > 1 && !settings.newPagePerDay ? { columnCount, columnGap: '2rem' } : undefined}>
         {visibleDays.map((day, dayIndex) => (
-          <div key={day.id} className={dayIndex > 0 ? 'mt-4' : ''} style={columnCount > 1 ? { breakInside: 'avoid' } : undefined}>
+          <div key={day.id} className={dayIndex > 0 ? 'mt-4' : ''} style={columnCount > 1 && !settings.newPagePerDay ? { breakInside: 'avoid' } : undefined}>
+            {settings.newPagePerDay && dayIndex > 0 && (
+              <>
+                <div className="flex items-center gap-2 my-6 text-[10px] uppercase tracking-wider text-gray-400">
+                  <span className="flex-1 border-t-2 border-dashed border-gray-300" />
+                  New page
+                  <span className="flex-1 border-t-2 border-dashed border-gray-300" />
+                </div>
+                {showHeaderBlock}
+              </>
+            )}
+            <div style={columnCount > 1 && settings.newPagePerDay ? { columnCount, columnGap: '2rem' } : undefined}>
             {settings.showDayHeaders && (
               <>
                 {settings.daySeparatorStyle === 'boxed' && (
@@ -740,48 +767,46 @@ const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, 
                       if (item.type === 'sectionHeader') {
                         return (
                           <div key={item.id} className={`text-center ${itemPadding}`}>
-                            <p className={`font-bold ${fontSize} underline`}>{item.title}</p>
+                            <EditableText {...lineProps(item)} className={`font-bold ${fontSize} underline`} />
                           </div>
                         );
                       }
                       if (item.type === 'break') {
                         return (
                           <div key={item.id} className={`text-center ${itemPadding}`}>
-                            <p className={`${fontSize} font-semibold italic text-gray-600`}>
+                            <EditableText {...lineProps(item)} className={`${fontSize} font-semibold italic text-gray-600`}>
                               {item.duration ? `${item.title} — ${item.duration}` : item.title}
-                            </p>
+                            </EditableText>
                           </div>
                         );
                       }
                       if (item.type === 'drag') {
                         return (
                           <div key={item.id} className={`text-center ${itemPadding}`}>
-                            <p className={`${fontSize} font-semibold italic text-gray-600`}>{item.title}</p>
+                            <EditableText {...lineProps(item)} className={`${fontSize} font-semibold italic text-gray-600`} />
                           </div>
                         );
                       }
                       if (item.type === 'custom') {
                         return (
                           <div key={item.id} className={itemPadding}>
-                            <p className={`${fontSize} text-gray-700`}>
+                            <EditableText {...lineProps(item)} className={`${fontSize} text-gray-700`}>
                               {item.content ? `${item.title}: ${item.content}` : item.title}
-                            </p>
+                            </EditableText>
                           </div>
                         );
                       }
                       if (item.type === 'classBox') {
-                        const classDetails = (item.classes || []).map(cid => allClassItems.find(c => c.divisionId === cid || c.id === cid)).filter(Boolean);
-                        const assocTags = settings.showAssociations ? getAssocTags(item.classes) : [];
+                        const classDetails = (item.classes || []).map(cid => findClass(allClassItems, cid)).filter(Boolean);
+                        const tag = settings.showAssociations ? getBoxTag(item, allClassItems, associationsData) : '';
 
                         if (classDetails.length <= 1) {
                           const titleText = item.title || classDetails[0]?.name || 'Untitled';
-                          const assocSuffix = assocTags.length > 0 ? ` - ${assocTags.join(', ')}` : '';
+                          const line = tag ? `${titleText} - ${tag}` : titleText;
                           return (
                             <div key={item.id} className={`flex items-center gap-2 ${itemPadding}`}>
-                              {settings.showNumbers && item.number && (
-                                <span className={`${fontSize} font-bold text-gray-800 w-8 text-right shrink-0`}>{item.number}.</span>
-                              )}
-                              <span className={fontSize}>{titleText}{assocSuffix}</span>
+                              {numberCell(item)}
+                              <EditableText value={line} onSave={(text) => onEditLine(item.id, text)} className={fontSize} />
                             </div>
                           );
                         }
@@ -789,18 +814,24 @@ const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, 
                         return (
                           <div key={item.id} className={itemPadding}>
                             <div className="flex items-baseline gap-2">
-                              {settings.showNumbers && item.number && (
-                                <span className={`${fontSize} font-bold text-gray-800 w-8 text-right shrink-0`}>{item.number}.</span>
-                              )}
-                              <span className={`${fontSize} font-bold`}>{item.title || 'Grouped Classes'}</span>
+                              {numberCell(item)}
+                              <EditableText
+                                value={item.title || 'Grouped Classes'}
+                                onSave={(text) => onEditLine(item.id, text)}
+                                className={`${fontSize} font-bold`}
+                              />
                             </div>
                             <div className="pl-10 space-y-0.5">
                               {classDetails.map(cls => {
-                                const assoc = associationsData?.find(a => a.id === cls.assocId);
-                                const assocText = settings.showAssociations && assoc ? ` - ${assoc.abbreviation}` : '';
+                                const classTag = settings.showAssociations ? getClassTag(cls, associationsData) : '';
+                                const line = item.classLabels?.[cls.id] || (classTag ? `${cls.name} - ${classTag}` : cls.name);
                                 return (
-                                  <div key={cls.id} className={`${fontSize} text-gray-700`}>
-                                    {cls.name}{assocText}
+                                  <div key={cls.id}>
+                                    <EditableText
+                                      value={line}
+                                      onSave={(text) => onEditClassLine(item.id, cls.id, text)}
+                                      className={`${fontSize} text-gray-700`}
+                                    />
                                   </div>
                                 );
                               })}
@@ -814,6 +845,7 @@ const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, 
                 </div>
               );
             })}
+            </div>
           </div>
         ))}
       </div>
@@ -843,6 +875,18 @@ export const Step7_ScheduleLayout = ({ formData, setFormData, associationsData }
       setFormData(prev => ({ ...prev, showBill: initial }));
     }
   }, [!formData.showBill]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Go 2, go names, arena order, numbering choice and sub-type tags -> update the stored show bill
+  useEffect(() => {
+    setFormData(prev => {
+      const next = syncShowBill(prev, associationsData);
+      return next === prev.showBill ? prev : { ...prev, showBill: next };
+    });
+  }, [formData.showBill, formData.disciplines, formData.arenas, formData.goNaming, formData.layoutSettings, associationsData, setFormData]);
+
+  const changeShowBill = useCallback((change) => {
+    setFormData(prev => ({ ...prev, showBill: change(prev.showBill, prev) }));
+  }, [setFormData]);
 
   // Initialize layoutSettings from showBill.settings or defaults
   useEffect(() => {
@@ -908,25 +952,16 @@ export const Step7_ScheduleLayout = ({ formData, setFormData, associationsData }
         <CardTitle>Step 7: Schedule Layout</CardTitle>
         <CardDescription>
           Configure font size, spacing, columns, page orientation, and other formatting options for your schedule.
-          <span className="block mt-1 text-xs text-muted-foreground/70">This step only changes presentation — class structure is already locked.</span>
+          <span className="block mt-1 text-xs text-muted-foreground/70">Click any line or class number in the preview to change what it says. Clear a line to get the automatic text back.</span>
         </CardDescription>
       </CardHeader>
       <CardContent>
         {unplacedClasses.length > 0 && (
-          <div className="flex items-center justify-between gap-2 p-3 mb-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-              <p className="text-sm text-amber-700 dark:text-amber-400">
-                {unplacedClasses.length} class{unplacedClasses.length > 1 ? 'es' : ''} not yet placed in the schedule.
-              </p>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => {
-              const rebuilt = initializeShowBill(formData);
-              setFormData(prev => ({ ...prev, showBill: rebuilt }));
-              toast({ title: 'Schedule Rebuilt', description: 'All classes have been placed into the schedule.' });
-            }}>
-              <RotateCcw className="h-3.5 w-3.5 mr-1.5" /> Rebuild Schedule
-            </Button>
+          <div className="flex items-center gap-2 p-3 mb-4 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg">
+            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+            <p className="text-sm text-amber-700 dark:text-amber-400">
+              {unplacedClasses.length} class{unplacedClasses.length > 1 ? 'es' : ''} not yet placed in the schedule. Place them in Step 6 (Organize Schedule).
+            </p>
           </div>
         )}
 
@@ -940,6 +975,8 @@ export const Step7_ScheduleLayout = ({ formData, setFormData, associationsData }
               onReset={handleReset}
               exportDisabled={formData.showStatus !== 'locked' && formData.showStatus !== 'published'}
               locations={formData.locations || []}
+              customNumberCount={countCustomNumbers(formData.showBill)}
+              onClearNumbers={() => changeShowBill(clearCustomNumbers)}
             />
           </div>
 
@@ -953,6 +990,9 @@ export const Step7_ScheduleLayout = ({ formData, setFormData, associationsData }
                   allClassItems={allClassItems}
                   associationsData={associationsData}
                   locations={formData.locations || []}
+                  onEditLine={(itemId, text) => changeShowBill((bill, data) => editLine(bill, itemId, text, getAllClassItems(data)))}
+                  onEditClassLine={(itemId, classId, text) => changeShowBill(bill => editClassLine(bill, itemId, classId, text))}
+                  onEditNumber={(itemId, text) => changeShowBill(bill => setCustomNumber(bill, itemId, text))}
                 />
               </ScrollArea>
             </div>

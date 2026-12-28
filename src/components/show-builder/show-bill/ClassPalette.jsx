@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Search, GripVertical, CalendarDays, ChevronUp, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { getClassTag, getSubTypeName } from '@/lib/scheduleLines';
 
 const DraggablePaletteClass = ({ classItem, associationsData, isSelected, onToggleSelection, onMoveUp, onMoveDown, isFirst, isLast }) => {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -21,6 +22,9 @@ const DraggablePaletteClass = ({ classItem, associationsData, isSelected, onTogg
       ref={setNodeRef}
       {...attributes}
       {...listeners}
+      // The box alone is too small a target, so a click anywhere on the row ticks it.
+      // A drag (5px or more) never counts as a click.
+      onClick={() => onToggleSelection?.(classItem.id)}
       className={cn(
         'group/item flex items-center gap-1.5 px-2 py-1.5 rounded bg-background touch-none cursor-grab active:cursor-grabbing text-sm transition-colors',
         isDragging && 'opacity-50',
@@ -33,7 +37,7 @@ const DraggablePaletteClass = ({ classItem, associationsData, isSelected, onTogg
         <div
           onClick={(e) => { e.stopPropagation(); onToggleSelection(classItem.id); }}
           onPointerDown={(e) => e.stopPropagation()}
-          className="shrink-0"
+          className="shrink-0 -m-1.5 p-1.5 flex cursor-pointer"
         >
           <Checkbox
             checked={!!isSelected}
@@ -45,7 +49,7 @@ const DraggablePaletteClass = ({ classItem, associationsData, isSelected, onTogg
       <span className="flex-grow font-medium leading-snug break-words min-w-0">{classItem.name}</span>
       {assoc && (
         <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
-          {assoc.abbreviation || assoc.name}
+          {getClassTag(classItem, associationsData)}
         </Badge>
       )}
       {(onMoveUp || onMoveDown) && (
@@ -128,6 +132,7 @@ function getClassDate(classItem, formData) {
     (classItem.disciplineId && disciplines.find(d => d.id === classItem.disciplineId)) ||
     disciplines.find(d => (d.divisionOrder || []).includes(divId));
   if (!discipline) return null;
+  if (classItem.goNumber === 2) return discipline.divisionGos?.[divId]?.go2Date || null;
   return (
     discipline.divisionGos?.[divId]?.go1Date ||
     discipline.divisionDates?.[divId] ||
@@ -144,11 +149,11 @@ function formatDateLabel(dateStr) {
   }
 }
 
-// Sub-group a flat list of classes by discipline name
-function groupByDiscipline(classes) {
+// Sub-group a flat list of classes by discipline name, keeping sub-types (Pure Bred / Half-Bred) apart
+function groupByDiscipline(classes, associationsData) {
   const groups = {};
   classes.forEach(cls => {
-    const key = cls.disciplineName || 'Other';
+    const key = [cls.disciplineName || 'Other', getSubTypeName(cls, associationsData)].filter(Boolean).join(' - ');
     if (!groups[key]) groups[key] = [];
     groups[key].push(cls);
   });
@@ -169,8 +174,8 @@ const ClassPalette = ({ allClassItems, unplacedClasses, associationsData, select
 
   const filteredClasses = useMemo(() => {
     if (!searchTerm) return dayFilteredClasses;
-    return dayFilteredClasses.filter(c => c.name.toLowerCase().includes(searchTerm.toLowerCase()));
-  }, [dayFilteredClasses, searchTerm]);
+    return dayFilteredClasses.filter(c => `${c.name} ${getClassTag(c, associationsData)}`.toLowerCase().includes(searchTerm.toLowerCase()));
+  }, [dayFilteredClasses, searchTerm, associationsData]);
 
   // Group by assigned date
   const groupedByDate = useMemo(() => {
@@ -203,8 +208,8 @@ const ClassPalette = ({ allClassItems, unplacedClasses, associationsData, select
   // Discipline-only groups (fallback when no dates assigned)
   const disciplineGroups = useMemo(() => {
     if (hasAnyDates) return null;
-    return groupByDiscipline(filteredClasses);
-  }, [filteredClasses, hasAnyDates]);
+    return groupByDiscipline(filteredClasses, associationsData);
+  }, [filteredClasses, hasAnyDates, associationsData]);
 
   const placedCount = allClassItems.length - unplacedClasses.length;
   const isEmpty = filteredClasses.length === 0;
@@ -220,7 +225,7 @@ const ClassPalette = ({ allClassItems, unplacedClasses, associationsData, select
 
   // Render a list of classes grouped by discipline with select-all headers
   const renderDisciplineClasses = (classes) => {
-    const groups = groupByDiscipline(classes);
+    const groups = groupByDiscipline(classes, associationsData);
     return groups.map(([discipline, clsList]) => (
       <div key={discipline}>
         <DisciplineGroupHeader

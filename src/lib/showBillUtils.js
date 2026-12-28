@@ -73,25 +73,46 @@ function extractJudgeNames(formData) {
   return Array.from(names);
 }
 
+const GO2_SUFFIX = '::go2';
+
+// What the two goes of a class are called. One choice for the whole show (formData.goNaming).
+export const GO_NAMINGS = {
+  go: ['Go 1', 'Go 2'],
+  'prelim-finals': ['Prelims', 'Finals'],
+  'prelim-championship': ['Prelims', 'Championship'],
+};
+const GO_LABELS = [...new Set(Object.values(GO_NAMINGS).flat())];
+
 // Extract all class items from formData disciplines
 // Each item gets a unique `id` (discipline::division) for UI selection/keying,
 // and keeps `divisionId` for matching against showBill item.classes.
+// A two-go class gives two items. Go 1 keeps the plain id, so boxes placed before the class
+// got a second go stay valid as Go 1; Go 2 is "discipline::division::go2".
 export function getAllClassItems(formData) {
+  const [go1Label, go2Label] = GO_NAMINGS[formData.goNaming] || GO_NAMINGS.go;
   return (formData.disciplines || []).flatMap(discipline =>
-    (discipline.divisionOrder || []).map(divisionId => {
+    (discipline.divisionOrder || []).flatMap(divisionId => {
       const { assocId, divisionName } = parseDivisionId(divisionId);
       const customTitle = discipline.divisionPrintTitles?.[divisionId];
       const rawDivision = divisionName.startsWith('custom-') ? divisionName.substring(7) : divisionName;
       const name = customTitle || (discipline.name ? `${discipline.name} ${rawDivision}` : rawDivision);
-      return {
+      const item = {
         id: `${discipline.id}::${divisionId}`,
         divisionId,
         name,
+        baseName: name,
+        goNumber: null,
         disciplineId: discipline.id,
         disciplineName: discipline.name,
         assocId,
         discipline,
       };
+      // Single-go classes carry no go label at all.
+      if (!discipline.divisionGos?.[divisionId]?.hasGo2) return [item];
+      return [
+        { ...item, name: `${name} (${go1Label})`, goNumber: 1 },
+        { ...item, id: `${item.id}${GO2_SUFFIX}`, name: `${name} (${go2Label})`, goNumber: 2 },
+      ];
     })
   );
 }
@@ -102,16 +123,70 @@ export function getUnplacedClasses(formData) {
   if (!formData.showBill) return allClasses;
 
   const placedIds = new Set();
+  const secondGoIds = new Set(); // boxes made with the "Add Second Go" button
   for (const day of formData.showBill.days || []) {
     for (const arena of day.arenas || []) {
       for (const item of arena.items || []) {
         if (item.type === 'classBox' && item.classes) {
-          item.classes.forEach(id => placedIds.add(id));
+          item.classes.forEach(id => (item.isSecondGo ? secondGoIds : placedIds).add(id));
         }
       }
     }
   }
-  return allClasses.filter(c => !placedIds.has(c.id) && !placedIds.has(c.divisionId));
+  const inSet = (set, c) => set.has(c.id) || set.has(c.divisionId);
+  return allClasses.filter(c => {
+    if (c.goNumber === 2) {
+      return !placedIds.has(c.id) && !secondGoIds.has(c.id.slice(0, -GO2_SUFFIX.length)) && !secondGoIds.has(c.divisionId);
+    }
+    if (c.goNumber === 1) return !inSet(placedIds, c);
+    return !inSet(placedIds, c) && !inSet(secondGoIds, c);
+  });
+}
+
+/**
+ * Keep placed boxes in step with "Go 2" being switched on or off in Configure Classes:
+ * - a box still carrying the automatic class name gets (or loses) the "(Go 1)" label;
+ *   a name the user typed is never touched
+ * - Go 2 boxes of a class that no longer has a second go are removed
+ * Returns the same object when nothing changes.
+ */
+export function syncGoClasses(showBill, classItems) {
+  if (!showBill?.days) return showBill;
+  const byId = new Map();
+  classItems.forEach(c => {
+    byId.set(c.id, c);
+    if (!byId.has(c.divisionId)) byId.set(c.divisionId, c);
+  });
+  // Go 2 ids whose class is still there but has only one go now.
+  const isStale = (id) => id.endsWith(GO2_SUFFIX) && !byId.has(id)
+    && byId.get(id.slice(0, -GO2_SUFFIX.length))?.goNumber === null;
+
+  let changed = false;
+  let removed = false;
+  const days = showBill.days.map(day => ({
+    ...day,
+    arenas: (day.arenas || []).map(arena => ({
+      ...arena,
+      items: (arena.items || []).flatMap(item => {
+        if (item.type !== 'classBox') return [item];
+        const classes = (item.classes || []).filter(id => !isStale(id));
+        if (classes.length !== (item.classes || []).length) {
+          changed = true;
+          if (classes.length === 0) { removed = true; return []; }
+        }
+        let title = item.title;
+        const cls = classes.length === 1 && !item.isSecondGo && !item.customTitle ? byId.get(classes[0]) : null;
+        if (cls && [cls.baseName, ...GO_LABELS.map(label => `${cls.baseName} (${label})`)].includes(title)) {
+          title = cls.name;
+        }
+        if (title !== item.title) changed = true;
+        return [{ ...item, classes, title }];
+      }),
+    })),
+  }));
+  if (!changed) return showBill;
+  const next = { ...showBill, days };
+  return removed ? renumberShowBill(next) : next;
 }
 
 // Create initial showBill from formData
@@ -211,6 +286,18 @@ export function renumberShowBill(showBill) {
       let arenaCounter = startNumber;
       for (const item of arena.items) {
         if (item.type === 'classBox') {
+          // A number typed by hand stays; the boxes after it carry on from it.
+          if (item.customNumber) {
+            const typed = String(item.customNumber);
+            item.number = /^\d+$/.test(typed) ? Number(typed) : typed;
+            const n = parseInt(typed, 10);
+            if (Number.isFinite(n) && !item.isSecondGo) {
+              if (mode === 'global') globalCounter = n + 1;
+              else if (mode === 'per-day') dayCounter = n + 1;
+              else arenaCounter = n + 1;
+            }
+            continue;
+          }
           // Second Go items get parent number + 'A' suffix, skip normal numbering
           if (item.isSecondGo && item.parentNumber) {
             item.number = `${item.parentNumber}A`;
@@ -232,7 +319,7 @@ export function renumberShowBill(showBill) {
     for (const arena of day.arenas) {
       if (closed[`${day.id}::${arena.id}`]) continue;
       for (const item of arena.items) {
-        if (item.type === 'classBox' && item.isSecondGo && item.parentItemId) {
+        if (item.type === 'classBox' && item.isSecondGo && item.parentItemId && !item.customNumber) {
           // Find parent item's number
           const parentNum = findItemNumber(newShowBill, item.parentItemId);
           if (parentNum !== null) {
@@ -245,6 +332,13 @@ export function renumberShowBill(showBill) {
 
   newShowBill.nextClassNumber = globalCounter;
   return newShowBill;
+}
+
+// Sort class numbers, which may be typed by hand ("12A"). Missing numbers go last.
+export function compareClassNumbers(a, b) {
+  const missing = (v) => v === null || v === undefined || v === '';
+  if (missing(a) || missing(b)) return missing(a) - missing(b);
+  return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
 // Helper: find an item's number by its id

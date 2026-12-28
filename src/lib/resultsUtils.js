@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { parseDivisionId, getAllClassItems, classNumbersShown } from '@/lib/showBillUtils';
+import { parseDivisionId, getAllClassItems, classNumbersShown, compareClassNumbers } from '@/lib/showBillUtils';
 
 const norm = (s) => String(s || '').trim().toLowerCase();
 const stripCustomPrefix = (s) => (s || '').startsWith('custom-') ? s.substring(7) : (s || '');
@@ -49,7 +49,8 @@ export function getScheduledClasses(formData) {
   const allClassItems = getAllClassItems(formData);
   const classItemMap = {};
   for (const ci of allClassItems) {
-    classItemMap[ci.divisionId] = ci;
+    classItemMap[ci.id] = ci;
+    classItemMap[ci.divisionId] ??= ci; // Go 1 wins for plain ids
   }
 
   const scheduled = [];
@@ -79,7 +80,7 @@ export function getScheduledClasses(formData) {
           dayLabel: day.label,
           arenaId: arena.id,
           arenaName: arena.name,
-          isSecondGo: item.isSecondGo || false,
+          isSecondGo: item.isSecondGo || (item.classes || []).some(id => classItemMap[id]?.goNumber === 2),
           classes: item.classes || [],
         });
       }
@@ -143,7 +144,7 @@ export function finalScoreSheetFiles(classResults) {
   return Object.entries(classResults || {})
     .filter(([, r]) => r?.status === 'final' && (r.scoreSheets || []).length > 0)
     .map(([itemId, r]) => ({ itemId, classNumber: r.classNumber, className: r.className, files: r.scoreSheets }))
-    .sort((a, b) => (a.classNumber || 0) - (b.classNumber || 0));
+    .sort((a, b) => compareClassNumbers(a.classNumber, b.classNumber));
 }
 
 /**

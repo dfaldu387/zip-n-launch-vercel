@@ -64,6 +64,7 @@ const initialFormData = {
   schedule: [],
   showBill: null,
   layoutSettings: null,
+  goNaming: 'go',
   showStatus: 'draft',
   isShowLocked: false,
   moduleStatuses: {},

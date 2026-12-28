@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import { renumberShowBill, getLocationHoursLines } from './showBillUtils';
+import { getBoxTag, getClassTag, findClass } from './scheduleLines';
 
 const DEFAULT_LAYOUT = {
   showNumbers: true,
@@ -8,6 +9,7 @@ const DEFAULT_LAYOUT = {
   showAssociations: true,
   showDayHeaders: true,
   showArenaHeaders: true,
+  newPagePerDay: false,
   daySeparatorStyle: 'boxed',
   arenaSeparatorStyle: 'line',
   lineSpacing: 'normal',
@@ -277,25 +279,13 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
     y += 2;
   };
 
-  const getAssocString = (classIds) => {
-    if (!ls.showAssociations) return '';
-    const uniqueAssocs = new Set();
-    (classIds || []).forEach(cid => {
-      const cls = allClassItems.find(c => c.divisionId === cid || c.id === cid);
-      if (cls) {
-        const assoc = associationsData?.find(a => a.id === cls.assocId);
-        uniqueAssocs.add(assoc?.abbreviation || cls.assocId);
-      }
-    });
-    return '- ' + Array.from(uniqueAssocs).join(', ');
-  };
-
   // ============================================================
   // SHOW HEADER
   // ============================================================
   const header = numberedBill.header || {};
 
-  if (ls.showHeader) {
+  const drawShowHeader = () => {
+    if (!ls.showHeader) return;
     doc.setFontSize(fonts.head);
     doc.setFont(undefined, 'bold');
     doc.text(header.showName || 'Show Bill', pageWidth / 2, y, { align: 'center' });
@@ -332,7 +322,8 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
     y += 4;
     drawHorizontalRule(1.5);
     y += 8;
-  }
+  };
+  drawShowHeader();
 
   // ============================================================
   // DAYS & ARENAS
@@ -343,8 +334,18 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
     !(numberedBill.closedArenas || {})[`${day.id}::${arena.id}`] && (arena.items || []).length > 0;
   const dayHasContent = (day) => (day.arenas || []).some(arena => arenaHasContent(day, arena));
 
+  let printedDays = 0;
   for (const day of numberedBill.days || []) {
     if (!dayHasContent(day)) continue;
+
+    // Each day on its own sheet, with the show header, so one day can be printed alone
+    if (ls.newPagePerDay && printedDays > 0) {
+      doc.addPage();
+      drawBackground();
+      y = margin;
+      drawShowHeader();
+    }
+    printedDays += 1;
 
     // --- Day Header ---
     if (ls.showDayHeaders) {
@@ -476,8 +477,8 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
 
         // --- Class Box ---
         if (item.type === 'classBox') {
-          const classDetails = (item.classes || []).map(cid => allClassItems.find(c => c.divisionId === cid || c.id === cid)).filter(Boolean);
-          const assocStr = getAssocString(item.classes);
+          const classDetails = (item.classes || []).map(cid => findClass(allClassItems, cid)).filter(Boolean);
+          const tag = ls.showAssociations ? getBoxTag(item, allClassItems, associationsData) : '';
 
           if (classDetails.length <= 1) {
             checkPageBreak(16);
@@ -490,10 +491,11 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
             }
 
             const titleText = item.title || classDetails[0]?.name || 'Untitled';
-            const fullLine = assocStr ? `${titleText}  ${assocStr}` : titleText;
             doc.setFont(undefined, 'normal');
-            doc.text(fullLine, margin + 32, y, { maxWidth: contentWidth - 40 });
-            y += lineH;
+            // Long lines wrap; move down by as many lines as were printed
+            const lines = doc.splitTextToSize(tag ? `${titleText} - ${tag}` : titleText, contentWidth - 40);
+            doc.text(lines, margin + 32, y);
+            y += lineH * lines.length;
           } else {
             checkPageBreak(16 + classDetails.length * (lineH - 1));
             doc.setFontSize(fonts.body);
@@ -508,9 +510,9 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
             doc.setFontSize(fonts.body - 1);
             classDetails.forEach(cls => {
               checkPageBreak(lineH - 1);
-              const assoc = associationsData?.find(a => a.id === cls.assocId);
-              const assocTag = ls.showAssociations && assoc ? ` - ${assoc.abbreviation}` : '';
-              doc.text(`     ${cls.name}${assocTag}`, margin + 36, y);
+              const classTag = ls.showAssociations ? getClassTag(cls, associationsData) : '';
+              const line = item.classLabels?.[cls.id] || (classTag ? `${cls.name} - ${classTag}` : cls.name);
+              doc.text(`     ${line}`, margin + 36, y);
               y += lineH - 1;
             });
           }

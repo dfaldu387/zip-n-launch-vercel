@@ -10,6 +10,7 @@ import { photosForClass } from '@/lib/manualResults';
 import { filesForClass } from '@/lib/resultsUtils';
 import PublicPlacingsTable from '@/components/results/PublicPlacingsTable';
 import { ScoreTable, PlacingsTable, BackCompare, ClassSummary, BackSearchBar, sheetsForBack, linesForBack } from '@/components/scoring/ClassSheetTables';
+import { compareClassNumbers } from '@/lib/showBillUtils';
 
 const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
@@ -84,7 +85,7 @@ const PublicClassResults = ({ publicSheets, photos = [], onOpenPhoto, fileClasse
       judges: [],
       sheets: [],
     }));
-    return [...own, ...old].sort((a, b) => (a.info.classNumber ?? 1e9) - (b.info.classNumber ?? 1e9));
+    return [...own, ...old].sort((a, b) => compareClassNumbers(a.info.classNumber, b.info.classNumber));
   }, [publicSheets, legacy]);
   const [search, setSearch] = useState('');
   const [discipline, setDiscipline] = useState('');

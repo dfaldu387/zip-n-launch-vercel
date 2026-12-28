@@ -10,7 +10,7 @@ export const classesOffDay = (classDetails, dayDate) => {
   if (!dayDate) return [];
   const off = [];
   (classDetails || []).forEach((cls) => {
-    const dates = resolveDivisionDates(cls.discipline, { id: cls.divisionId });
+    const dates = resolveDivisionDates(cls.discipline, { id: cls.divisionId, goNumber: cls.goNumber });
     if (dates.length > 0 && !dates.includes(dayDate)) off.push({ name: cls.name, dates });
   });
   return off;

@@ -6,7 +6,9 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
-import { PlusCircle, Trash2, Home, AlertCircle, MapPin, Building2, Award, Stethoscope, CircleDot, HeartHandshake, Warehouse, Plus, X, Clock } from 'lucide-react';
+import { PlusCircle, Trash2, Home, AlertCircle, MapPin, Building2, Award, Stethoscope, CircleDot, HeartHandshake, Warehouse, Plus, X, Clock, MoreVertical, ArrowUpToLine, ArrowUp, ArrowDown } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { moveArena } from '@/lib/scheduleLines';
 import { addDays, format } from 'date-fns';
 import { parseLocalDate } from '@/lib/utils';
 import { useState } from 'react';
@@ -306,6 +308,10 @@ export const Step3_ArenasAndDates = ({ formData, setFormData, stepNumber = 3, st
         }));
     };
 
+    const reorderArena = (id, where) => {
+        setFormData(prev => ({ ...prev, arenas: moveArena(prev.arenas, id, where) }));
+    };
+
     const removeArena = (id) => {
         setFormData(prev => ({
             ...prev,
@@ -382,7 +388,7 @@ export const Step3_ArenasAndDates = ({ formData, setFormData, stepNumber = 3, st
 
                 {/* Arena cards */}
                 <div className="space-y-4">
-                    {arenas.map((arena) => {
+                    {arenas.map((arena, arenaIndex) => {
                         const arenaDates = arena.dates || [];
                         return (
                             <div key={arena.id} className="rounded-lg border bg-card p-4 space-y-3">
@@ -394,6 +400,26 @@ export const Step3_ArenasAndDates = ({ formData, setFormData, stepNumber = 3, st
                                         value={arena.name}
                                         onChange={(e) => handleNameChange(arena.id, e.target.value)}
                                     />
+                                    {arenas.length > 1 && (
+                                        <DropdownMenu>
+                                            <DropdownMenuTrigger asChild>
+                                                <Button variant="ghost" size="icon" title="Move arena">
+                                                    <MoreVertical className="h-4 w-4" />
+                                                </Button>
+                                            </DropdownMenuTrigger>
+                                            <DropdownMenuContent align="end">
+                                                <DropdownMenuItem disabled={arenaIndex === 0} onClick={() => reorderArena(arena.id, 'top')}>
+                                                    <ArrowUpToLine className="h-4 w-4 mr-2" /> Move to top
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem disabled={arenaIndex === 0} onClick={() => reorderArena(arena.id, 'up')}>
+                                                    <ArrowUp className="h-4 w-4 mr-2" /> Move up
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem disabled={arenaIndex === arenas.length - 1} onClick={() => reorderArena(arena.id, 'down')}>
+                                                    <ArrowDown className="h-4 w-4 mr-2" /> Move down
+                                                </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
+                                    )}
                                     <Button
                                         variant="ghost"
                                         size="icon"

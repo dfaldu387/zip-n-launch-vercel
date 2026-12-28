@@ -4,6 +4,7 @@ import { Helmet } from 'react-helmet-async';
 import { AlertCircle, CheckCircle2, ClipboardList, Loader2 } from 'lucide-react';
 import { getJudgeScoring } from '@/lib/scoringJudgeLinks';
 import { formatSheetDate } from '@/lib/scoringSheetInfo';
+import { compareClassNumbers } from '@/lib/showBillUtils';
 
 const statusOf = (s) => {
   if (s.completed) return { text: 'Class completed', tone: 'bg-green-100 text-green-800' };
@@ -30,7 +31,7 @@ const JudgeScoringPage = () => {
 
   const { loading, data, error } = state;
   const sheets = [...(data?.sheets || [])].sort((a, b) =>
-    (a.classNumber ?? 1e9) - (b.classNumber ?? 1e9) || String(a.date || '').localeCompare(String(b.date || '')));
+    compareClassNumbers(a.classNumber, b.classNumber) || String(a.date || '').localeCompare(String(b.date || '')));
 
   return (
     <div className="min-h-[100dvh] bg-muted/30">
