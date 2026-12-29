@@ -688,6 +688,27 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
             // eslint-disable-next-line react-hooks/exhaustive-deps
         }, [pbbDiscipline.id, isScoresheetOnly]);
 
+        // Fixed-column layouts only draw the level names they list. A level added or renamed
+        // in admin goes in an extra row below, so it is never hidden.
+        const renderUnlistedLevels = (group, assocId, listed, gridCols) => {
+            const unlisted = group.levels.filter(level => !listed.includes(level));
+            if (unlisted.length === 0) return null;
+            return (
+                <div className={`grid grid-cols-2 ${gridCols} gap-3 mt-2`}>
+                    {unlisted.map(level => {
+                        const key = `${group.group} - ${level}`;
+                        const id = `div-${pbbDiscipline.id}-${assocId}-${key}`;
+                        return (
+                            <div key={`${assocId}-${level}`} className="flex items-center space-x-2">
+                                <Checkbox id={id} checked={!!pbbDiscipline.divisions?.[assocId]?.[key]} onCheckedChange={(c) => handleDivisionChange(pbbDiscipline.id, assocId, group.group, level, c, false)} />
+                                <Label htmlFor={id} className="font-normal text-xs">{level}</Label>
+                            </div>
+                        );
+                    })}
+                </div>
+            );
+        };
+
         return (
             <Tabs value={activeTab} onValueChange={setActiveTab}>
                 {!isCustomOpenShowDiscipline && pbbDiscipline.category?.startsWith('pattern') && (
@@ -1029,6 +1050,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                                                                 })}
                                                             </div>
                                                         </div>
+                                                        {renderUnlistedLevels(group, assocId, [...column1Levels, ...column2Levels, ...column3Levels, ...column4Levels], 'md:grid-cols-4')}
                                                     </div>
                                                 );
                                             }
@@ -1086,6 +1108,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                                                                 })}
                                                             </div>
                                                         </div>
+                                                        {renderUnlistedLevels(group, assocId, [...column1Levels, ...column2Levels, ...column3Levels], 'md:grid-cols-3')}
                                                     </div>
                                                 );
                                             }
@@ -1143,6 +1166,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                                                                 })}
                                                             </div>
                                                         </div>
+                                                        {renderUnlistedLevels(group, assocId, [...column1Levels, ...column2Levels, ...column3Levels], 'md:grid-cols-3')}
                                                     </div>
                                                 );
                                             }
@@ -1200,6 +1224,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                                                                 })}
                                                             </div>
                                                         </div>
+                                                        {renderUnlistedLevels(group, assocId, [...column1Levels, ...column2Levels, ...column3Levels], 'md:grid-cols-3')}
                                                     </div>
                                                 );
                                             }
@@ -1302,6 +1327,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
                                                                 </div>
                                                             </div>
                                                         )}
+                                                        {renderUnlistedLevels(group, assocId, [...ageGroups.flatMap(ag => allSuffixes.map(ls => `${ag.base}${ls.suffix}`)), ...walkTrotLevels], 'md:grid-cols-3')}
                                                     </div>
                                                 );
                                             }

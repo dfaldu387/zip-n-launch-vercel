@@ -257,6 +257,7 @@ const AdminDivisionLevelManagementPage = () => {
     const [count, setCount] = useState(0);
     const [associationFilter, setAssociationFilter] = useState('all');
     const [divisionFilter, setDivisionFilter] = useState('all');
+    const [subTypeFilter, setSubTypeFilter] = useState('all');
     const RPP = 10;
 
     const fetchData = useCallback(async () => {
@@ -268,7 +269,10 @@ const AdminDivisionLevelManagementPage = () => {
         if (searchTerm) { query = query.ilike('name', `%${searchTerm.replace(/[,()%*]/g, ' ').trim()}%`); }
         if (divisionFilter !== 'all') { query = query.eq('division_id', divisionFilter); }
         else if (associationFilter !== 'all') {
-            const { data: assocDivs } = await supabase.from('divisions').select('id').eq('association_id', associationFilter);
+            let divQuery = supabase.from('divisions').select('id').eq('association_id', associationFilter);
+            if (subTypeFilter === 'none') divQuery = divQuery.is('sub_association_type', null);
+            else if (subTypeFilter !== 'all') divQuery = divQuery.eq('sub_association_type', subTypeFilter);
+            const { data: assocDivs } = await divQuery;
             const ids = (assocDivs || []).map(d => d.id);
             query = query.in('division_id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
         }
@@ -290,7 +294,7 @@ const AdminDivisionLevelManagementPage = () => {
         else { setAvailableMedia(mediaData); }
 
         setIsLoading(false);
-    }, [toast, page, searchTerm, associationFilter, divisionFilter]);
+    }, [toast, page, searchTerm, associationFilter, subTypeFilter, divisionFilter]);
 
     useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -343,7 +347,9 @@ const AdminDivisionLevelManagementPage = () => {
     const openLevelForm = (level = null) => { setEditingLevel(level); setIsLevelFormOpen(true); };
     const totalPages = Math.ceil(count / RPP);
     const subTypeName = (d) => associations.find(a => a.id === d.association_id)?.sub_association_info?.types?.find(t => t.id === d.sub_association_type)?.name || d.sub_association_type;
-    const filterDivisions = associationFilter === 'all' ? [] : divisions.filter(d => d.association_id === associationFilter);
+    const filterSubTypes = associations.find(a => a.id === associationFilter)?.sub_association_info?.types || [];
+    const filterDivisions = associationFilter === 'all' ? [] : divisions.filter(d => d.association_id === associationFilter
+        && (subTypeFilter === 'all' || (subTypeFilter === 'none' ? !d.sub_association_type : d.sub_association_type === subTypeFilter)));
 
     return (
         <>
@@ -363,13 +369,21 @@ const AdminDivisionLevelManagementPage = () => {
 
                         <Card>
                             <CardHeader>
-                                <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-between sm:items-center">
                                     <CardTitle>All Levels ({count})</CardTitle>
-                                    <Select value={associationFilter} onValueChange={v => { setAssociationFilter(v); setDivisionFilter('all'); setPage(0); }}>
+                                    <Select value={associationFilter} onValueChange={v => { setAssociationFilter(v); setSubTypeFilter('all'); setDivisionFilter('all'); setPage(0); }}>
                                         <SelectTrigger className="w-full sm:w-52"><SelectValue placeholder="All associations" /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="all">All associations</SelectItem>
                                             {associations.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                                        </SelectContent>
+                                    </Select>
+                                    <Select value={subTypeFilter} onValueChange={v => { setSubTypeFilter(v); setDivisionFilter('all'); setPage(0); }} disabled={filterSubTypes.length === 0}>
+                                        <SelectTrigger className="w-full sm:w-52"><SelectValue placeholder="All sub-types" /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">{filterSubTypes.length === 0 ? 'Sub-type (pick an association)' : 'All sub-types'}</SelectItem>
+                                            <SelectItem value="none">No sub-type</SelectItem>
+                                            {filterSubTypes.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
                                         </SelectContent>
                                     </Select>
                                     <Select value={divisionFilter} onValueChange={v => { setDivisionFilter(v); setPage(0); }} disabled={associationFilter === 'all'}>
