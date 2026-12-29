@@ -1,6 +1,6 @@
 // Schedule builder helpers on top of showBillUtils: the "AHA Pure Bred" tag, typed-over lines and
 // numbers, arena order, and keeping the stored show bill in step with the choices made elsewhere.
-import { getAllClassItems, renumberShowBill, syncGoClasses } from './showBillUtils';
+import { getAllClassItems, parseDivisionId, renumberShowBill, syncGoClasses } from './showBillUtils';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -15,10 +15,50 @@ export function getSubTypeName(cls, associationsData) {
     return assoc?.sub_association_info?.types?.find(t => t.id === subType)?.name || '';
 }
 
+// ── Parts of a class line ────────────────────────────────────────
+
+/** The switches in Schedule Layout, in the order the parts print. */
+export const LINE_PARTS = [
+    { key: 'discipline', setting: 'showDiscipline', label: 'Discipline', example: 'Trail – Western' },
+    { key: 'division', setting: 'showDivision', label: 'Division', example: 'Amateur' },
+    { key: 'level', setting: 'showDivisionLevel', label: 'Division level', example: '(ATR)' },
+    { key: 'go', setting: 'showGo', label: 'Go', example: '(Prelims)' },
+    { key: 'association', setting: 'showAssociations', label: 'Association', example: 'AHA' },
+    { key: 'subType', setting: 'showSubCategory', label: 'Sub-category', example: 'Pure Bred' },
+];
+
+/** Which parts print. Everything is on by default. */
+export function lineParts(settings) {
+    const parts = Object.fromEntries(LINE_PARTS.map(p => [p.key, settings?.[p.setting] !== false]));
+    // "Show association badges" used to hide both; a show saved with it off keeps looking that way.
+    if (settings?.showSubCategory === undefined) parts.subType = parts.association;
+    return parts;
+}
+
+const ALL_PARTS = lineParts();
+
+/** The class name with only the chosen parts. */
+export function getClassName(cls, parts = ALL_PARTS) {
+    if (!cls) return '';
+    if (parts.discipline && parts.division && parts.level && parts.go) return cls.name;
+    // A print title typed in Configure Classes is one piece; only the go can be left off it.
+    if (cls.discipline?.divisionPrintTitles?.[cls.divisionId]) return parts.go ? cls.name : cls.baseName;
+    const raw = parseDivisionId(cls.divisionId).divisionName.replace(/^custom-/, '');
+    const cut = raw.indexOf(' - ');
+    const division = cut === -1 ? '' : raw.slice(0, cut);
+    const level = cut === -1 ? raw : raw.slice(cut + 3);
+    const shownDivision = [parts.division && division, parts.level && level].filter(Boolean).join(' - ');
+    const name = [parts.discipline && cls.disciplineName, shownDivision].filter(Boolean).join(' ');
+    const go = parts.go ? cls.name.slice(cls.baseName.length) : '';
+    // Never print an empty line
+    return name ? `${name}${go}` : cls.name;
+}
+
 /** "AHA" or "AHA Pure Bred". */
-export function getClassTag(cls, associationsData) {
+export function getClassTag(cls, associationsData, parts = ALL_PARTS) {
     const assoc = associationsData?.find(a => a.id === cls?.assocId);
-    return [assoc?.abbreviation || cls?.assocId, getSubTypeName(cls, associationsData)].filter(Boolean).join(' ');
+    return [parts.association && (assoc?.abbreviation || cls?.assocId), parts.subType && getSubTypeName(cls, associationsData)]
+        .filter(Boolean).join(' ');
 }
 
 export const findClass = (allClassItems, classId) =>
@@ -27,14 +67,26 @@ export const findClass = (allClassItems, classId) =>
 const boxClasses = (item, allClassItems) => (item.classes || []).map(id => findClass(allClassItems, id)).filter(Boolean);
 
 /** The tag printed after a box's line; '' once the line was typed over. */
-export function getBoxTag(item, allClassItems, associationsData) {
+export function getBoxTag(item, allClassItems, associationsData, parts = ALL_PARTS) {
     if (item.noTag) return '';
-    return [...new Set(boxClasses(item, allClassItems).map(c => getClassTag(c, associationsData)))].join(', ');
+    return [...new Set(boxClasses(item, allClassItems).map(c => getClassTag(c, associationsData, parts)))].filter(Boolean).join(', ');
+}
+
+/** A box's first line. Typed or renamed lines stay as they are; automatic ones follow the parts. */
+export function getBoxTitle(item, allClassItems, parts = ALL_PARTS) {
+    const classes = boxClasses(item, allClassItems);
+    const first = classes[0];
+    if (classes.length === 1 && !item.noTag && !item.customTitle) {
+        const second = ' (Second Go)';
+        if (!item.title || item.title === first.name || item.title === first.baseName) return getClassName(first, parts);
+        if (item.title === `${first.name}${second}`) return `${getClassName(first, parts)}${parts.go ? second : ''}`;
+    }
+    return item.title || getClassName(first, parts);
 }
 
 // Saved on the box for the public page, which has no association list. Only boxes with a
 // sub-type get one, so other shows' public schedules look as before.
-function syncBoxTags(showBill, allClassItems, associationsData, showTags) {
+function syncBoxTags(showBill, allClassItems, associationsData, parts) {
     if (!associationsData?.length) return showBill;
     let changed = false;
     const days = showBill.days.map(day => ({
@@ -44,7 +96,7 @@ function syncBoxTags(showBill, allClassItems, associationsData, showTags) {
             items: (arena.items || []).map(item => {
                 if (item.type !== 'classBox') return item;
                 const hasSubType = boxClasses(item, allClassItems).some(c => getSubTypeName(c, associationsData));
-                const tag = showTags && hasSubType ? getBoxTag(item, allClassItems, associationsData) : '';
+                const tag = hasSubType ? getBoxTag(item, allClassItems, associationsData, parts) : '';
                 if (tag === (item.tag || '')) return item;
                 changed = true;
                 return { ...item, tag };
@@ -110,7 +162,7 @@ export function syncShowBill(formData, associationsData) {
     let next = syncGoClasses(formData.showBill, classItems);
     next = orderShowBillArenas(next, formData.arenas);
     next = applyNumberSettings(next, formData.layoutSettings);
-    return syncBoxTags(next, classItems, associationsData, formData.layoutSettings?.showAssociations !== false);
+    return syncBoxTags(next, classItems, associationsData, lineParts(formData.layoutSettings));
 }
 
 // ── Typed-over lines and numbers ─────────────────────────────────

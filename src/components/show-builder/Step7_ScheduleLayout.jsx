@@ -14,7 +14,7 @@ import BackgroundManager from '@/components/BackgroundManager';
 import { useToast } from '@/components/ui/use-toast';
 import { Checkbox } from '@/components/ui/checkbox';
 import { getAllClassItems, getUnplacedClasses, initializeShowBill, renumberShowBill, getLocationHoursLines } from '@/lib/showBillUtils';
-import { syncShowBill, getBoxTag, getClassTag, findClass, editLine, editClassLine, setCustomNumber, countCustomNumbers, clearCustomNumbers } from '@/lib/scheduleLines';
+import { syncShowBill, getBoxTag, getBoxTitle, getClassName, getClassTag, lineParts, LINE_PARTS, findClass, editLine, editClassLine, setCustomNumber, countCustomNumbers, clearCustomNumbers } from '@/lib/scheduleLines';
 import EditableText from '@/components/show-builder/show-bill/EditableText';
 import { generateShowBillPdf } from '@/lib/showBillPdfGenerator';
 
@@ -268,7 +268,7 @@ const LayoutControls = ({ settings, onChange, onExportPdf, onReset, exportDisabl
       </p>
 
       <ScrollArea className="flex-grow">
-        <Accordion type="multiple" defaultValue={['appearance', 'numbering', 'display', 'headers', 'hours', 'footer']} className="space-y-2">
+        <Accordion type="multiple" defaultValue={['appearance', 'lineParts', 'numbering', 'display', 'headers', 'hours', 'footer']} className="space-y-2">
           {/* Appearance */}
           <AccordionItem value="appearance" className="border rounded-lg px-3">
             <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">
@@ -327,10 +327,29 @@ const LayoutControls = ({ settings, onChange, onExportPdf, onReset, exportDisabl
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex items-center justify-between">
-                <Label htmlFor="showAssociations" className="text-sm">Show association badges</Label>
-                <Switch id="showAssociations" checked={settings.showAssociations} onCheckedChange={(v) => update('showAssociations', v)} />
-              </div>
+            </AccordionContent>
+          </AccordionItem>
+
+          {/* Parts of each class line */}
+          <AccordionItem value="lineParts" className="border rounded-lg px-3">
+            <AccordionTrigger className="py-2 text-sm font-semibold hover:no-underline">
+              <span className="flex items-center gap-2"><Columns className="h-4 w-4" /> Parts of Each Class Line</span>
+            </AccordionTrigger>
+            <AccordionContent className="space-y-2 pb-3">
+              {LINE_PARTS.map((part) => (
+                <div key={part.key} className="flex items-center justify-between gap-2">
+                  <Label htmlFor={part.setting} className="text-sm">
+                    {part.label} <span className="text-xs font-normal text-muted-foreground">{part.example}</span>
+                  </Label>
+                  <Switch
+                    id={part.setting}
+                    checked={lineParts(settings)[part.key]}
+                    // Association used to switch the sub-category too, so pin that one before changing
+                    onCheckedChange={(v) => onChange({ ...settings, showSubCategory: lineParts(settings).subType, [part.setting]: v })}
+                  />
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground">Lines you typed yourself stay as you typed them.</p>
             </AccordionContent>
           </AccordionItem>
 
@@ -798,10 +817,11 @@ const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, 
                       }
                       if (item.type === 'classBox') {
                         const classDetails = (item.classes || []).map(cid => findClass(allClassItems, cid)).filter(Boolean);
-                        const tag = settings.showAssociations ? getBoxTag(item, allClassItems, associationsData) : '';
+                        const parts = lineParts(settings);
+                        const tag = getBoxTag(item, allClassItems, associationsData, parts);
 
                         if (classDetails.length <= 1) {
-                          const titleText = item.title || classDetails[0]?.name || 'Untitled';
+                          const titleText = getBoxTitle(item, allClassItems, parts) || 'Untitled';
                           const line = tag ? `${titleText} - ${tag}` : titleText;
                           return (
                             <div key={item.id} className={`flex items-center gap-2 ${itemPadding}`}>
@@ -823,8 +843,9 @@ const ShowBillPreview = ({ showBill, settings, allClassItems, associationsData, 
                             </div>
                             <div className="pl-10 space-y-0.5">
                               {classDetails.map(cls => {
-                                const classTag = settings.showAssociations ? getClassTag(cls, associationsData) : '';
-                                const line = item.classLabels?.[cls.id] || (classTag ? `${cls.name} - ${classTag}` : cls.name);
+                                const classTag = getClassTag(cls, associationsData, parts);
+                                const name = getClassName(cls, parts);
+                                const line = item.classLabels?.[cls.id] || (classTag ? `${name} - ${classTag}` : name);
                                 return (
                                   <div key={cls.id}>
                                     <EditableText

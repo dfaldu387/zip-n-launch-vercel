@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import { renumberShowBill, getLocationHoursLines } from './showBillUtils';
-import { getBoxTag, getClassTag, findClass } from './scheduleLines';
+import { getBoxTag, getBoxTitle, getClassName, getClassTag, findClass, lineParts } from './scheduleLines';
 
 const DEFAULT_LAYOUT = {
   showNumbers: true,
@@ -51,6 +51,7 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
   if (!showBill) throw new Error('No show bill data available');
 
   const ls = { ...DEFAULT_LAYOUT, ...layoutSettings };
+  const parts = lineParts(layoutSettings);
   const fonts = FONT_SIZES[ls.fontSize] || FONT_SIZES.medium;
   const lineH = LINE_HEIGHTS[ls.lineSpacing] || LINE_HEIGHTS.normal;
 
@@ -507,7 +508,7 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
         // --- Class Box ---
         if (item.type === 'classBox') {
           const classDetails = (item.classes || []).map(cid => findClass(allClassItems, cid)).filter(Boolean);
-          const tag = ls.showAssociations ? getBoxTag(item, allClassItems, associationsData) : '';
+          const tag = getBoxTag(item, allClassItems, associationsData, parts);
 
           if (classDetails.length <= 1) {
             checkPageBreak(16);
@@ -519,7 +520,7 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
               doc.text(numStr, left(), y);
             }
 
-            const titleText = item.title || classDetails[0]?.name || 'Untitled';
+            const titleText = getBoxTitle(item, allClassItems, parts) || 'Untitled';
             doc.setFont(undefined, 'normal');
             // Long lines wrap; move down by as many lines as were printed
             const lines = doc.splitTextToSize(tag ? `${titleText} - ${tag}` : titleText, columnWidth - 40);
@@ -539,8 +540,9 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
             doc.setFont(undefined, 'normal');
             doc.setFontSize(fonts.body - 1);
             classDetails.forEach(cls => {
-              const classTag = ls.showAssociations ? getClassTag(cls, associationsData) : '';
-              const line = item.classLabels?.[cls.id] || (classTag ? `${cls.name} - ${classTag}` : cls.name);
+              const classTag = getClassTag(cls, associationsData, parts);
+              const name = getClassName(cls, parts);
+              const line = item.classLabels?.[cls.id] || (classTag ? `${name} - ${classTag}` : name);
               const classLines = doc.splitTextToSize(line, columnWidth - 52);
               checkPageBreak((lineH - 1) * classLines.length);
               doc.text(classLines, left() + 48, y);
