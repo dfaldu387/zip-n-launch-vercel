@@ -8,6 +8,10 @@ import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import NoResultsAccess from '@/components/results/NoResultsAccess';
 import SectionAdminButton from '@/components/show/SectionAdminButton';
 import JudgeAccessPanel from '@/components/scoring/JudgeAccessPanel';
+import AddJudgeDialog from '@/components/scoring/AddJudgeDialog';
+import JudgeBar from '@/components/scoring/JudgeBar';
+import JudgeSetsDialog from '@/components/scoring/JudgeSetsDialog';
+import ClassJudgesDialog from '@/components/scoring/ClassJudgesDialog';
 import { formatSheetDate, formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { supabase } from '@/lib/supabaseClient';
@@ -17,6 +21,7 @@ import { classKeysOf, postState, setClassPosted, loadAutoPost, saveAutoPost, aut
 import { useToast } from '@/components/ui/use-toast';
 import { isManualResult, matchQrToRows } from '@/lib/manualResults';
 import { isRowFinal } from '@/lib/resultsJudges';
+import { classIdOf, compareSubTypes } from '@/lib/scoringSubTypes';
 
 /**
  * Scoring Portal: one row per class + judge. Click a row to open that judge's
@@ -32,7 +37,7 @@ const readSaved = (key) => {
 const ShowScoringPortalPage = () => {
   const { showId } = useParams();
   const navigate = useNavigate();
-  const { isLoading, show, book, rows, canPost, viewOnly } = useShowScoringClasses(showId);
+  const { isLoading, show, setShow, setScoredKeys, book, rows, canPost, viewOnly } = useShowScoringClasses(showId);
   const { toast } = useToast();
   const [completed, setCompleted] = useState({});
   // Posting to the public Results page. postingReady stays false until the posting SQL has been run.
@@ -118,7 +123,7 @@ const ShowScoringPortalPage = () => {
   // discipline id first, then association + discipline name. No rule = General.
   const [typeByKey, setTypeByKey] = useState({});
   const nameKey = (assoc, name) => `${String(assoc || '').toUpperCase()}|${String(name || '').trim().toLowerCase()}`;
-  const pairsKey = [...new Set(rows.map((r) => `${r.disciplineId ?? ''}~${r.associationId || ''}~${r.disciplineName || ''}`))].sort().join('^');
+  const pairsKey = [...new Set(rows.map((r) => `${r.disciplineId ?? ''}~${r.associationId || ''}~${r.disciplineName || ''}~${r.subType || ''}`))].sort().join('^');
   useEffect(() => {
     if (!pairsKey) return undefined; // no rows, nothing to restore
     let cancelled = false;
@@ -131,17 +136,24 @@ const ShowScoringPortalPage = () => {
       const abbrById = Object.fromEntries((assocs || []).map((a) => [String(a.id), String(a.abbreviation || '').toUpperCase()]));
       const ruleIds = Object.keys(ruleById);
       const { data: discs } = ruleIds.length
-        ? await supabase.from('disciplines').select('id, name, association_id').in('id', ruleIds)
+        ? await supabase.from('disciplines').select('id, name, association_id, sub_association_type').in('id', ruleIds)
         : { data: [] };
       const map = {};
-      (discs || []).forEach((d) => { map[nameKey(abbrById[String(d.association_id)], d.name)] = ruleById[String(d.id)]; });
+      // By name + sub-type; the plain name goes to the no sub-type / Pure Bred rules.
+      [...(discs || [])].sort((a, b) => compareSubTypes(a.sub_association_type, b.sub_association_type)).forEach((d) => {
+        const key = nameKey(abbrById[String(d.association_id)], d.name);
+        map[`${key}|${d.sub_association_type || ''}`] = ruleById[String(d.id)];
+        if (!map[key]) map[key] = ruleById[String(d.id)];
+      });
       Object.keys(ruleById).forEach((id) => { map[`id:${id}`] = ruleById[id]; });
       if (!cancelled) { setTypeByKey(map); setTypesLoaded(true); }
     })();
     return () => { cancelled = true; };
   }, [pairsKey]);
   const typeOf = (r) => {
-    const t = typeByKey[`id:${r.disciplineId}`] || typeByKey[nameKey(r.associationId, r.disciplineName)];
+    const key = nameKey(r.associationId, r.disciplineName);
+    const t = typeByKey[`id:${r.disciplineId}`]
+      || (r.subType ? typeByKey[`${key}|${r.subType}`] || typeByKey[`${key}|`] : typeByKey[key]);
     return SHEET_TYPES[t] ? t : DEFAULT_SHEET_TYPE;
   };
   const typeLabel = (r) => SHEET_TYPES[typeOf(r)].label;
@@ -183,7 +195,7 @@ const ShowScoringPortalPage = () => {
     return [...seen.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), undefined, { numeric: true })).map(([v]) => v);
   };
   // Same class = same association, discipline, division and go. Every judge of that class is one sheet.
-  const classKey = (r) => [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
+  const classKey = classIdOf;
   const classJudges = useMemo(() => {
     const m = new Map();
     rows.forEach((r) => {
@@ -261,6 +273,11 @@ const ShowScoringPortalPage = () => {
     navigate(`/horse-show-manager/scoring-portal/${showId}/${viewOnly ? 'class-sheet' : 'sheet'}?key=${encodeURIComponent(r.key)}`);
   };
 
+  const onJudgesSaved = (next, scored) => { setScoredKeys(scored); setShow(next); };
+  const showWide = show?.project_data?.scoringJudgeDefault;
+  // "Different judges per class": classes still waiting for their names.
+  const needsJudges = (r) => showWide?.mode === 'unique' && !show.project_data.scoringJudges?.[r.classKey];
+
   if (!isLoading && show && !canPost) return <NoResultsAccess />;
 
   return (
@@ -274,7 +291,9 @@ const ShowScoringPortalPage = () => {
               <ArrowLeft className="mr-1.5 h-4 w-4" />
               Back
             </Button>
-            <SectionAdminButton showId={showId} sectionKey="scoringPortal" />
+            <div className="flex items-center gap-2">
+              <SectionAdminButton showId={showId} sectionKey="scoringPortal" />
+            </div>
           </div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
             <ClipboardList className="h-6 w-6" />
@@ -290,7 +309,7 @@ const ShowScoringPortalPage = () => {
             </p>
           )}
 
-          {rows.length > 0 && !viewOnly && <JudgeAccessPanel showId={showId} rows={rows} book={book} />}
+          {rows.length > 0 && !viewOnly && <JudgeAccessPanel showId={showId} rows={rows} show={show} book={book} />}
 
           {postingReady && rows.length > 0 && !viewOnly && (
             <label className="mb-4 flex w-fit cursor-pointer items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
@@ -347,6 +366,13 @@ const ShowScoringPortalPage = () => {
               )}
               <span className="ml-auto rounded-full bg-background px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm">Showing {filteredRows.length} of {rows.length}</span>
             </div>
+            {show && !viewOnly && (
+              <JudgeBar show={show} book={book} onSaved={onJudgesSaved}>
+                <JudgeSetsDialog show={show} book={book} rows={rows} onSaved={onJudgesSaved} />
+                <ClassJudgesDialog show={show} book={book} rows={rows} onSaved={onJudgesSaved} />
+                <AddJudgeDialog show={show} rows={rows} onAdded={setShow} />
+              </JudgeBar>
+            )}
             <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="bg-muted text-left">
@@ -379,10 +405,17 @@ const ShowScoringPortalPage = () => {
                         <tr data-key={r.key} className={`cursor-pointer border-t hover:bg-muted/40 ${r.key === lastKey ? 'bg-primary/10' : ''}`} onClick={() => open(r)}>
                           <td className="px-2 py-2.5 text-muted-foreground">{r.classNumber != null ? r.classNumber : '—'}</td>
                           <td className="px-2 py-2.5">{r.associationId || '—'}</td>
-                          <td className="px-2 py-2.5">{r.disciplineName}</td>
+                          <td className="px-2 py-2.5">
+                            {r.disciplineName}
+                            {r.subLabel && <span className="block text-xs text-muted-foreground">{r.subLabel}</span>}
+                          </td>
                           <td className="px-2 py-2.5">{r.divisionName}</td>
                           <td className="px-2 py-2.5">{goText(r)}</td>
-                          <td className="px-2 py-2.5">{r.judgeName || '—'}</td>
+                          <td className="px-2 py-2.5">
+                            {r.judgeName || '—'}
+                            {needsJudges(r) && <span className="block text-xs text-amber-700">Choose {showWide.count} judge{showWide.count === 1 ? '' : 's'}</span>}
+                            {r.isTiebreaker && <span className="ml-1.5 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">Tiebreaker</span>}
+                          </td>
                           <td className="px-2 py-2.5">
                             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{typeLabel(r)}</span>
                             {isCustom(r) && <span className="ml-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-900">Custom</span>}

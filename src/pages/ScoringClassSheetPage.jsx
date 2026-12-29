@@ -10,9 +10,10 @@ import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import { formatSheetDate } from '@/lib/scoringSheetInfo';
 import { judgeTitle, sortLines } from '@/lib/classSheetRows';
 import { loadClassData, sheetForJudge } from '@/lib/classSheetData';
+import { classIdOf, withSubLabel } from '@/lib/scoringSubTypes';
 import { ScoreTable, PlacingsTable, BackCompare, ClassSummary, BackSearchBar, sheetsForBack, linesForBack } from '@/components/scoring/ClassSheetTables';
 
-const classKey = (r) => [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
+const classKey = classIdOf;
 
 /**
  * The whole class on one printable sheet: every horse in placing order with its scores.
@@ -146,7 +147,7 @@ const ScoringClassSheetPage = () => {
                   <section className="mb-6 rounded-lg border p-4 print:rounded-none print:border-0 print:p-2">
                     <h1 className="text-xl font-semibold">{view === 'placings' ? 'Compare placings' : 'Compare back number'}</h1>
                     <p className="text-sm">
-                      {show?.project_name} · {start.associationId} {start.disciplineName} · {start.divisionName}{start.goNumber ? ` (Go ${start.goNumber})` : ''} · {formatSheetDate(start.date)}
+                      {show?.project_name} · {start.associationId} {withSubLabel(start.disciplineName, start)} · {start.divisionName}{start.goNumber ? ` (Go ${start.goNumber})` : ''} · {formatSheetDate(start.date)}
                     </p>
                     <BackSearchBar value={compareBack} onChange={setCompareBack} sheets={sheets} />
                     {view === 'placings'
@@ -166,7 +167,7 @@ const ScoringClassSheetPage = () => {
                   <section key={j.key} className={`mb-6 rounded-lg border p-4 print:mb-0 ${printAll && i < judges.length - 1 ? 'print:break-after-page' : ''} print:rounded-none print:border-0 print:p-2 ${visibility}`}>
                     <h1 className="text-xl font-semibold">{judgeTitle(i, j.judgeName)}</h1>
                     <p className="text-sm">
-                      {show?.project_name} · {j.associationId} {j.disciplineName} · {j.divisionName}{j.goNumber ? ` (Go ${j.goNumber})` : ''} · {formatSheetDate(j.date)}
+                      {show?.project_name} · {j.associationId} {withSubLabel(j.disciplineName, j)} · {j.divisionName}{j.goNumber ? ` (Go ${j.goNumber})` : ''} · {formatSheetDate(j.date)}
                     </p>
                     {!s.done ? (
                       <p className="mt-4 text-sm text-muted-foreground">This judge has not completed the class yet.</p>

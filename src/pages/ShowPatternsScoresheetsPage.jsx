@@ -13,6 +13,7 @@ import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { useToast } from '@/components/ui/use-toast';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import { lineForScoresheet } from '@/lib/manualResults';
+import ShowJudgesPanel from '@/components/scoring/ShowJudgesPanel';
 
 // The link is stored on the BOOK (see ShowWorkspacePage): linkedShowProjectId is
 // the workspace's own link, linkedProjectId is what the Pattern Book Builder's
@@ -116,13 +117,15 @@ const ShowPatternsScoresheetsPage = () => {
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
           ) : !book ? (
-            <div className="flex h-full flex-col items-center justify-center gap-4 px-4 text-center">
+            <div className="flex h-full flex-col items-center gap-4 overflow-y-auto px-4 py-6 text-center">
               <BookOpen className="h-10 w-10 text-muted-foreground" />
               <p className="text-lg font-medium">No pattern book is linked to this show yet.</p>
               <p className="max-w-md text-sm text-muted-foreground">
                 Pick the book once on the show page. After that, Patterns &amp; Scoresheets opens it here.
+                You can set the judges below without a pattern book.
               </p>
               <Button onClick={backToShow}>Back to show</Button>
+              <ShowJudgesPanel showId={showId} />
             </div>
           ) : (
             <PatternBookDialogContent

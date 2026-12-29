@@ -12,9 +12,10 @@ import { judgeTitle, sortLines } from '@/lib/classSheetRows';
 import { loadClassData } from '@/lib/classSheetData';
 import { buildLiveSheets } from '@/lib/liveClassSheets';
 import { findDifferences, DEFAULT_LIMITS } from '@/lib/liveDifferences';
+import { classIdOf, withSubLabel } from '@/lib/scoringSubTypes';
 import { ScoreTable, PlacingsTable, BackCompare, ClassSummary, BackSearchBar, sheetsForBack, linesForBack } from '@/components/scoring/ClassSheetTables';
 
-const classKey = (r) => [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
+const classKey = classIdOf;
 const REFRESH_MS = 3000;
 
 /**
@@ -119,7 +120,7 @@ const ScoringLivePage = () => {
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-600" /> Live
                 </span>
                 <span className="text-sm font-semibold">
-                  {start.associationId} {start.disciplineName} · {start.divisionName}{start.goNumber ? ` (Go ${start.goNumber})` : ''}
+                  {start.associationId} {withSubLabel(start.disciplineName, start)} · {start.divisionName}{start.goNumber ? ` (Go ${start.goNumber})` : ''}
                 </span>
                 <span className="text-xs text-muted-foreground">{formatSheetDate(start.date)}</span>
                 <span className="ml-2 flex items-center gap-1 text-sm">

@@ -24,7 +24,8 @@ import { isManualResult } from '@/lib/manualResults';
 import { isRowFinal } from '@/lib/resultsJudges';
 import { maneuversForRow, isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { formatSheetDate, formatScore, SAMPLE_MANEUVERS, DEFAULT_RULES } from '@/lib/scoringSheetInfo';
-
+import { findScoringRules } from '@/lib/scoringRulesLookup';
+import { classIdOf, withSubLabel } from '@/lib/scoringSubTypes';
 /**
  * One judge's score sheet for one class. Step 3a: the header and the rules it will
  * score with. Horses and score entry come in the next steps.
@@ -54,8 +55,7 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
   // Custom pattern classes: columns are numbers, set once for all judges of the class.
   const isCustom = judgeContext ? !!sheet?.isCustom : (!!sheet && !!book?.project_data && isCustomPatternRow(book.project_data, sheet));
   const classSheetKeys = useMemo(() => (judgeContext ? (sheet ? [sheet.key] : []) : sheet ? rows.filter((r) => (
-    r.associationId === sheet.associationId && r.disciplineName === sheet.disciplineName
-    && r.divisionName === sheet.divisionName && (r.goNumber || 0) === (sheet.goNumber || 0)
+    classIdOf(r) === classIdOf(sheet)
   )).map((r) => r.key) : []), [rows, sheet]);
   // After a judge completes the class: post it if the show has Auto-post on and every judge is done.
   const afterComplete = () => (sheet && !judgeContext ? autoPostIfReady(showId, sheet.key, { rows, book, show }) : null);
@@ -100,24 +100,7 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
     let cancelled = false;
     setRulesLoading(true);
     (async () => {
-      // The show stores its own discipline id, which can differ from the id Scoring
-      // Manager saved the rules under. So try that id first, then match the discipline
-      // by association + name (the same two things the admin picked).
-      const ids = [];
-      if (sheet.disciplineId !== null && sheet.disciplineId !== undefined) ids.push(String(sheet.disciplineId));
-      if (sheet.associationId && sheet.disciplineName) {
-        const { data: assoc } = await supabase.from('associations').select('id').ilike('abbreviation', sheet.associationId).limit(1);
-        if (assoc?.[0]) {
-          const { data: discs } = await supabase.from('disciplines').select('id')
-            .eq('association_id', assoc[0].id).ilike('name', sheet.disciplineName.trim());
-          (discs || []).forEach((d) => { if (!ids.includes(String(d.id))) ids.push(String(d.id)); });
-        }
-      }
-      let found = null;
-      if (ids.length > 0) {
-        const { data } = await supabase.from('scoring_rules').select('*').in('discipline_id', ids);
-        found = ids.map((id) => (data || []).find((r) => String(r.discipline_id) === id)).find(Boolean) || null;
-      }
+      const found = await findScoringRules(supabase, sheet);
       if (cancelled) return;
       setRules(found);
       setRulesLoading(false);
@@ -199,7 +182,7 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
               <div className="mb-4 rounded-lg border p-4">
                 <p className="text-sm text-muted-foreground">{show?.project_name}</p>
                 <h1 className="text-2xl font-semibold">
-                  {sheet.disciplineName} · {sheet.divisionName}{sheet.goNumber ? ` (Go ${sheet.goNumber})` : ''}
+                  {withSubLabel(sheet.disciplineName, sheet)} · {sheet.divisionName}{sheet.goNumber ? ` (Go ${sheet.goNumber})` : ''}
                 </h1>
                 <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
                   <span><b>Association:</b> {sheet.associationId || '—'}</span>

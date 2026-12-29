@@ -96,7 +96,7 @@ serve(async (req: Request): Promise<Response> => {
         sheets: sheets.map((s) => ({
           key: s.key, classNumber: s.classNumber ?? null, associationId: s.associationId || "",
           disciplineId: s.disciplineId ?? null, disciplineName: s.disciplineName || "",
-          divisionName: s.divisionName || "", goNumber: s.goNumber || 0, date: s.date || null,
+          divisionName: s.divisionName || "", subType: s.subType || null, goNumber: s.goNumber || 0, date: s.date || null,
           judgeName: s.judgeName || link.judge_name,
           isCustom: !!s.isCustom, patternSteps: Array.isArray(s.patternSteps) ? s.patternSteps : null,
           preview: s.preview || null,

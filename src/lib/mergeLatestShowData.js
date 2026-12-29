@@ -13,6 +13,10 @@ export const FOREIGN_KEYS = [
   'results',           // Results Entry
   'awardsManagement',  // Awards Management
   'staffSchedule',     // Employee / Arena Scheduling
+  'scoringJudges',     // Scoring Portal: judges picked per class
+  'scoringTiebreakers', // Scoring Portal: tiebreaker judge per class
+  'scoringJudgeDefault', // Scoring Portal: judges for the whole show
+  'scoringJudgeSets',  // Scoring Portal: saved groups of judges
   'sharedStaff',       // Venue & Arena Setup
   'coverImageUrl',     // Housing public page
   'publicPage',        // Housing public page

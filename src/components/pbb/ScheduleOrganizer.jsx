@@ -415,8 +415,8 @@ import React, { useState, useMemo } from 'react';
 
         const areAllSelected = divisionsWithData.length > 0 && selectedDivisions.length === divisionsWithData.length;
 
-        // Check if all divisions have at least a Go 1 date assigned
-        const allDatesAssigned = divisionsWithData.length > 0 && divisionsWithData.every(d => !!d.go1Date);
+        // Every run needs its date: Go 1, and Go 2 where the class has one
+        const allDatesAssigned = divisionsWithData.length > 0 && divisionsWithData.every(d => !!d.go1Date && (!d.hasGo2 || !!d.go2Date));
 
         const toggleSelectAll = (checked) => {
             if (checked) {

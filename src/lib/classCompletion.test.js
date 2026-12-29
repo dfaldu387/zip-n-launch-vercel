@@ -22,12 +22,15 @@ describe('isScheduleComplete (Schedule has no grouping)', () => {
         expect(isScheduleComplete([])).toBe(false);
     });
 
-    it('Timed and Additional classes are complete once divisions are picked, dated or not', () => {
-        expect(isScheduleComplete([disc({ discipline_group: 'timed', divisionDates: {} })])).toBe(true);
-        expect(isScheduleComplete([disc({ discipline_group: 'additional', divisionDates: {} })])).toBe(true);
+    it('Timed, Additional and score-sheet-only classes need dates too', () => {
+        [{ discipline_group: 'timed' }, { discipline_group: 'additional' }, { pattern_type: 'scoresheet_only' }].forEach((kind) => {
+            expect(isScheduleComplete([disc({ ...kind, divisionDates: {} })])).toBe(false);
+            expect(isScheduleComplete([disc(kind)])).toBe(true);
+        });
     });
 
-    it('score-sheet-only classes stay complete', () => {
-        expect(isScheduleComplete([disc({ pattern_type: 'scoresheet_only', divisionDates: {} })])).toBe(true);
+    it('is not complete while a second go has no date', () => {
+        const d = disc({ divisionGos: { a: { hasGo2: true, go1Date: '2026-12-05', go2Date: null } } });
+        expect(isScheduleComplete([d])).toBe(false);
     });
 });

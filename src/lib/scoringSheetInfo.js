@@ -85,6 +85,8 @@ export const addPenalty = (penalties, rule, maneuver = null) => {
 
 /** Menu order for the penalty list: small deductions first (-3, -5, -10), then ZERO, then DQ. */
 export const sortPenaltyRules = (rules) => {
+    // Once the order has been saved from Scoring Manager, that order is the one to use.
+    if ((rules || []).some((r) => r.ordered)) return [...rules];
     const rank = (r) => (r.kind === 'dq' ? 2 : r.kind === 'zero' ? 1 : 0);
     return [...(rules || [])].sort((a, b) => rank(a) - rank(b) || (Number(a.points) || 0) - (Number(b.points) || 0));
 };

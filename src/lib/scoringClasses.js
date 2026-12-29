@@ -9,6 +9,7 @@
 import { resolveDivisionDates } from '@/lib/divisionDates';
 import { parseDivisionId } from '@/lib/showBillUtils';
 import { forEachPatternSelection, getForcedAssocForDivision } from '@/lib/patternSelectionHelpers';
+import { subTypeClashes, subTypeParts } from '@/lib/scoringSubTypes';
 
 // "Amateur - Amateur (19 & Over)" -> "Amateur (19 & Over)"
 const simplifyDivisionName = (name) => {
@@ -93,15 +94,120 @@ export const collectJudges = (projectData) => {
     return { all: [...all], byAssoc };
 };
 
+/** Judges typed in Officials & Staff (Employee Budgeting, Show Structure): name and contact. */
+export const listStaffJudges = (projectData) =>
+    Object.entries(projectData?.showDetails?.officials || {}).flatMap(([assoc, roles]) =>
+        (roles?.JUDGE || [])
+            .filter((j) => j?.name?.trim())
+            .map((j) => ({
+                name: j.name.trim(),
+                // "default" is the General group of a show without associations.
+                assoc: assoc === 'default' ? null : upper(assoc),
+                email: (j.email || '').trim(),
+                phone: (j.phone || '').trim(),
+                addedInScoring: j.addedInScoring === true,
+            })));
+
+const collectStaffJudges = (sources) => {
+    const all = new Set();
+    const byAssoc = {};
+    sources.flatMap(listStaffJudges).forEach(({ name, assoc }) => {
+        all.add(name);
+        if (assoc) (byAssoc[assoc] = byAssoc[assoc] || new Set()).add(name);
+    });
+    return { all: [...all], byAssoc };
+};
+
+// Judges added with the Scoring Portal's "Add judge" button. They are meant to score, so they
+// get sheets even when the show or book already names other judges.
+const withAdded = (pool, sources) => ({
+    ...pool,
+    added: sources.flatMap(listStaffJudges).filter((j) => j.addedInScoring),
+});
+
+/**
+ * The judges to build sheets for. A show or book that already names judges keeps them.
+ * Only when it names none: the other one's judges (show <-> book), then Officials & Staff.
+ */
+const resolveJudges = (own, other) => {
+    const mine = collectJudges(own);
+    if (mine.all.length > 0) return { ...mine, borrowed: false };
+    const theirs = collectJudges(other);
+    if (theirs.all.length > 0) return { ...theirs, borrowed: true };
+    return { ...collectStaffJudges([other, own]), borrowed: true };
+};
+
+/** Every judge named anywhere for the show: the choices when judges are picked for a class. */
+export const knownJudges = (sources) => {
+    const all = new Set();
+    const byAssoc = {};
+    sources.forEach((data) => {
+        [collectJudges(data), collectStaffJudges([data])].forEach((found) => {
+            found.all.forEach((n) => all.add(n));
+            Object.entries(found.byAssoc).forEach(([assoc, set]) => {
+                byAssoc[assoc] = byAssoc[assoc] || new Set();
+                set.forEach((n) => byAssoc[assoc].add(n));
+            });
+        });
+    });
+    return { all: [...all], byAssoc };
+};
+
+/** The judges offered for a class of this association; every judge when none are mapped to it. */
+export const judgeChoices = ({ all, byAssoc }, assoc) =>
+    (assoc && byAssoc[assoc]?.size > 0 ? [...byAssoc[assoc]] : all);
+
+/** Judges named for every class at once: the judge bar's "Same judges for all classes". */
+const showJudges = (showData) => (showData?.scoringJudgeDefault?.mode === 'same' ? showData.scoringJudgeDefault.judges : null);
+
+/**
+ * The judges picked for one class (show.scoringJudges, else the show-wide judges, in A, B, C order). A judge who is no longer
+ * named anywhere drops out; one who already has saved work on the class is never dropped.
+ * null = nothing picked, so the class keeps the automatic list.
+ */
+const pickedJudges = (showData, known, classKey, scoredKeys) => {
+    const chosen = (showData?.scoringJudges?.[classKey] || showJudges(showData) || []).filter((n) => known.all.includes(n));
+    if (chosen.length === 0) return null;
+    const worked = known.all.filter((n) => !chosen.includes(n) && scoredKeys?.has(classKey + n));
+    // A class scored before any judge was named keeps that sheet too.
+    return [...chosen, ...worked, ...(scoredKeys?.has(classKey) ? [''] : [])];
+};
+
+/** A class picked by hand has its own tiebreaker (or none); the others follow the show-wide one. */
+export const tiebreakerOf = (showData, classKey) => {
+    if (showData?.scoringJudges?.[classKey]) return showData.scoringTiebreakers?.[classKey] || '';
+    return showJudges(showData) ? showData.scoringJudgeDefault.tiebreaker || '' : '';
+};
+
+/** Flags the row of each class's tiebreaker judge. */
+export const markTiebreakers = (rows, showData) => rows.map((r) => (
+    r.judgeName && tiebreakerOf(showData, r.classKey) === r.judgeName ? { ...r, isTiebreaker: true } : r
+));
+
+/**
+ * Judge names for one class. `scoredKeys` = sheet keys that already hold saved work: a class
+ * scored before any judge was named keeps its no-judge sheet, so those scores stay visible.
+ */
+const judgesFor = ({ all, byAssoc, borrowed, added }, assoc, blankKey, scoredKeys) => {
+    const extra = added.filter((j) => !assoc || !j.assoc || j.assoc === assoc).map((j) => j.name);
+    const keepBlank = borrowed && scoredKeys?.has(blankKey);
+    const base = keepBlank ? [''] : (assoc && byAssoc[assoc]?.size > 0 ? [...byAssoc[assoc]] : all);
+    const judges = [...new Set([...base, ...extra])];
+    return judges.length > 0 ? judges : [''];
+};
+
 /**
  * @param {object} projectData  the pattern book / show project_data
+ * @param {{ showData?: object, scoredKeys?: Set<string> }} [options]
  * @returns {Array<{ key, disciplineId, disciplineName, associationId, divisionName,
  *                   goNumber, judgeName, date }>}
  */
-export function buildScoringClasses(projectData) {
+export function buildScoringClasses(projectData, { showData, scoredKeys } = {}) {
+    const known = knownJudges([showData, projectData]);
+    const clashes = subTypeClashes(projectData?.disciplines, showData?.disciplines);
     const disciplines = projectData?.disciplines || [];
     const patternSelections = projectData?.patternSelections || {};
-    const { all: allJudges, byAssoc } = collectJudges(projectData);
+    const pool = withAdded(resolveJudges(projectData, showData), [showData, projectData]);
     const rows = [];
 
     disciplines.forEach((discipline, dIdx) => {
@@ -111,6 +217,7 @@ export function buildScoringClasses(projectData) {
         if (!hasExplicitScoresheet && !hasPatternSelections) return;
 
         const disciplineName = (discipline.name || 'Unknown Discipline').trim();
+        const { subType, keySuffix, subLabel } = subTypeParts(discipline, clashes);
         let assocIds = getDisciplineAssocIds(discipline, projectData);
         if (assocIds.length === 0) assocIds = [null];
 
@@ -155,22 +262,23 @@ export function buildScoringClasses(projectData) {
             const goNames = new Set([...entries.values()].filter((e) => e.goNumber).map((e) => e.name));
             [...entries].forEach(([key, e]) => { if (!e.goNumber && goNames.has(e.name)) entries.delete(key); });
 
-            // Judges for this association; fall back to every judge when none are mapped.
-            let judges = allJudges;
-            if (assocNorm && byAssoc[assocNorm]?.size > 0) judges = [...byAssoc[assocNorm]];
-            const judgesList = judges.length > 0 ? judges : [''];
-
             entries.forEach((entry) => {
                 const forced = getForcedAssocForDivision(entry.name);
                 if (forced && assocNorm && forced !== assocNorm) return;
                 const goSuffix = entry.goNumber ? `-go${entry.goNumber}` : '';
-                judgesList.forEach((judgeName) => {
+                const sheetBase = `${assocNorm || ''}-${disciplineName}-${entry.name}${goSuffix}-${keySuffix}`;
+                // The judges picked for this class, else this association's judges.
+                (pickedJudges(showData, known, sheetBase, scoredKeys)
+                    || judgesFor(pool, assocNorm, sheetBase, scoredKeys)).forEach((judgeName) => {
                     rows.push({
-                        key: `${assocNorm || ''}-${disciplineName}-${entry.name}${goSuffix}-${judgeName}`,
+                        key: `${sheetBase}${judgeName}`,
+                        classKey: sheetBase,
                         disciplineId: discipline.id ?? null,
                         disciplineName,
                         associationId: assocNorm,
                         divisionName: entry.name,
+                        subType,
+                        subLabel,
                         goNumber: entry.goNumber,
                         judgeName,
                         date: entry.dates[0] || projectData?.startDate || null,
@@ -188,10 +296,11 @@ export function buildScoringClasses(projectData) {
 // them from there: discipline_group 'timed' / 'additional', one row per division + judge.
 export const EXTRA_CLASS_GROUPS = ['timed', 'additional'];
 
-export function buildShowExtraScoringClasses(showData) {
+export function buildShowExtraScoringClasses(showData, { bookData, scoredKeys } = {}) {
     const disciplines = (showData?.disciplines || []).filter((d) => EXTRA_CLASS_GROUPS.includes(d.discipline_group));
     if (disciplines.length === 0) return [];
-    const { all: allJudges, byAssoc } = collectJudges(showData);
+    const pool = withAdded(resolveJudges(showData, bookData), [showData, bookData]);
+    const known = knownJudges([showData, bookData]);
 
     // Day each division was scheduled on (Schedule Layout), if it has been placed yet.
     const dayOf = {};
@@ -200,25 +309,41 @@ export function buildShowExtraScoringClasses(showData) {
     })));
 
     const rows = [];
+    const clashes = subTypeClashes(showData?.disciplines, bookData?.disciplines);
     disciplines.forEach((discipline) => {
         const disciplineName = (discipline.name || 'Unknown Discipline').trim();
+        const { subType, keySuffix, subLabel } = subTypeParts(discipline, clashes);
         (discipline.divisionOrder || []).forEach((divisionId) => {
             const { assocId, divisionName } = parseDivisionId(divisionId);
             const name = extractDivisionName(String(divisionName || '').replace(/^custom-/i, '')) || disciplineName;
             const assocNorm = isValidAssocKey(assocId) ? upper(assocId) : (getDisciplineAssocIds(discipline, showData)[0] || null);
-            let judges = allJudges;
-            if (assocNorm && byAssoc[assocNorm]?.size > 0) judges = [...byAssoc[assocNorm]];
-            (judges.length > 0 ? judges : ['']).forEach((judgeName) => {
-                rows.push({
-                    key: `${assocNorm || ''}-${disciplineName}-${name}-${judgeName}`,
-                    disciplineId: discipline.id ?? null,
-                    disciplineName,
-                    associationId: assocNorm,
-                    divisionName: name,
-                    goNumber: null,
-                    judgeName,
-                    date: resolveDivisionDates(discipline, { id: divisionId })[0] || dayOf[divisionId] || showData?.startDate || null,
-                    classGroup: discipline.discipline_group,
+            // Go 1 keeps the key the class had before it got a second go, so its scores stay.
+            const gos = discipline.divisionGos?.[divisionId];
+            const fallbackDate = resolveDivisionDates(discipline, { id: divisionId })[0] || dayOf[divisionId] || showData?.startDate || null;
+            const runs = gos?.hasGo2
+                ? [
+                    { goNumber: 1, goPart: '', date: gos.go1Date || fallbackDate },
+                    { goNumber: 2, goPart: 'go2-', date: gos.go2Date || dayOf[`${discipline.id}::${divisionId}::go2`] || null },
+                ]
+                : [{ goNumber: null, goPart: '', date: fallbackDate }];
+            runs.forEach(({ goNumber, goPart, date }) => {
+                const sheetBase = `${assocNorm || ''}-${disciplineName}-${name}-${goPart}${keySuffix}`;
+                (pickedJudges(showData, known, sheetBase, scoredKeys)
+                    || judgesFor(pool, assocNorm, sheetBase, scoredKeys)).forEach((judgeName) => {
+                    rows.push({
+                        key: `${sheetBase}${judgeName}`,
+                        classKey: sheetBase,
+                        disciplineId: discipline.id ?? null,
+                        disciplineName,
+                        associationId: assocNorm,
+                        divisionName: name,
+                        subType,
+                        subLabel,
+                        goNumber,
+                        judgeName,
+                        date,
+                        classGroup: discipline.discipline_group,
+                    });
                 });
             });
         });

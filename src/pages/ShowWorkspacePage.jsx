@@ -506,10 +506,9 @@ const ShowWorkspacePage = () => {
           title: 'Patterns & Scoresheets',
           description: 'Pull pattern books and score sheets for the whole show.',
           color: 'indigo',
-          // Opens the in-show page. With no book linked yet, ask which one first.
-          ...(linkedBook
-            ? { to: `/horse-show-manager/patterns-scoresheets/${showId}` }
-            : { onClick: () => setIsLinkDialogOpen(true) }),
+          // Opens the in-show page. With no book linked the page still sets judges;
+          // the Pattern Book card is where a book gets picked.
+          to: `/horse-show-manager/patterns-scoresheets/${showId}`,
         },
         // accessKeys: a Section Admin who already has one of these sections may open it.
         { key: 'scoringPortal', icon: FileBarChart, title: 'Scoring Portal', description: 'Score classes live, run time sheets and print class sheets.', to: `/horse-show-manager/scoring-portal/${showId}?from=show`, color: 'indigo', noStatus: true, blockedByShowLock: true, accessKeys: ['patternsScoresheets', 'results'] },

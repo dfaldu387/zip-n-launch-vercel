@@ -8,30 +8,14 @@ import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
 import { LIVE_SAMPLE_MANEUVERS } from '@/lib/scoringLive';
 import { buildClassSheetRows } from '@/lib/classSheetRows';
 import { isManualResult } from '@/lib/manualResults';
-
-// Same lookup the score sheet page uses: the show's discipline id first, then association + name.
-const loadRules = async (sheet) => {
-  const ids = [];
-  if (sheet.disciplineId !== null && sheet.disciplineId !== undefined) ids.push(String(sheet.disciplineId));
-  if (sheet.associationId && sheet.disciplineName) {
-    const { data: assoc } = await supabase.from('associations').select('id').ilike('abbreviation', sheet.associationId).limit(1);
-    if (assoc?.[0]) {
-      const { data: discs } = await supabase.from('disciplines').select('id')
-        .eq('association_id', assoc[0].id).ilike('name', sheet.disciplineName.trim());
-      (discs || []).forEach((d) => { if (!ids.includes(String(d.id))) ids.push(String(d.id)); });
-    }
-  }
-  if (ids.length === 0) return null;
-  const { data } = await supabase.from('scoring_rules').select('*').in('discipline_id', ids);
-  return ids.map((id) => (data || []).find((r) => String(r.discipline_id) === id)).find(Boolean) || null;
-};
+import { findScoringRules } from '@/lib/scoringRulesLookup';
 
 /** judges = the class's rows (one per judge). Throws if the saved results cannot be read. */
 export const loadClassData = async (showId, judges, book) => {
   const keys = judges.map((j) => j.key);
   const id = String(showId);
   const [rules, results, entries, sets, steps, customSets] = await Promise.all([
-    loadRules(judges[0]),
+    findScoringRules(supabase, judges[0]),
     supabase.from('scoring_class_results').select('sheet_key, results, completed_at').eq('show_id', id).in('sheet_key', keys),
     supabase.from('scoring_entries').select('*').eq('show_id', id).in('sheet_key', keys),
     supabase.from('scoring_class_settings').select('sheet_key, maneuver_off').eq('show_id', id).in('sheet_key', keys),

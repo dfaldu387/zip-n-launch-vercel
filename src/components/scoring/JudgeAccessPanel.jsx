@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { isEmail, judgeNamesOf, loadJudgeLinks, refreshJudgeSheets, sendJudgeLink, setJudgeLinkActive } from '@/lib/scoringJudgeLinks';
+import { listStaffJudges } from '@/lib/scoringClasses';
 
 const sentText = (iso) => {
   try { return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; }
@@ -14,7 +15,7 @@ const sentText = (iso) => {
  * their own tablet (the judge page itself comes in Phase 2). Send / Resend makes a new
  * link and the older one stops working. Turn off stops the saved link.
  */
-const JudgeAccessPanel = ({ showId, rows, book }) => {
+const JudgeAccessPanel = ({ showId, rows, show, book }) => {
   const { toast } = useToast();
   const judges = useMemo(() => judgeNamesOf(rows), [rows]);
   const [open, setOpen] = useState(false);
@@ -22,6 +23,11 @@ const JudgeAccessPanel = ({ showId, rows, book }) => {
   const [emails, setEmails] = useState({});
   const [busy, setBusy] = useState(null);
   const [loaded, setLoaded] = useState(false);
+  // Email already typed in Officials & Staff, offered until one is saved with the link.
+  const staffEmails = useMemo(() => Object.fromEntries(
+    [...listStaffJudges(book?.project_data), ...listStaffJudges(show?.project_data)]
+      .filter((j) => j.email).map((j) => [j.name, j.email]),
+  ), [show, book]);
 
   useEffect(() => {
     if (!open || loaded || !showId) return undefined;
@@ -47,7 +53,7 @@ const JudgeAccessPanel = ({ showId, rows, book }) => {
   const send = async (name) => {
     setBusy(name);
     try {
-      await sendJudgeLink(showId, name, emails[name], rows, book);
+      await sendJudgeLink(showId, name, emails[name] ?? staffEmails[name], rows, book);
       await refresh();
       toast({ title: 'Link sent', description: `${name} will get an email with a private link.` });
     } catch (err) {
@@ -79,7 +85,7 @@ const JudgeAccessPanel = ({ showId, rows, book }) => {
             <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
           ) : judges.map((name) => {
             const link = links[name];
-            const email = emails[name] ?? '';
+            const email = emails[name] ?? staffEmails[name] ?? '';
             const off = link && !link.is_active;
             const isBusy = busy === name;
             return (

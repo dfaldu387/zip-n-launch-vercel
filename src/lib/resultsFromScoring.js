@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getScheduledClasses } from '@/lib/resultsUtils';
 import { getAllClassItems, parseDivisionId } from '@/lib/showBillUtils';
 import { judgeTitle } from '@/lib/classSheetRows';
+import { classIdOf } from '@/lib/scoringSubTypes';
 
 const norm = (v) => String(v || '').trim().toLowerCase();
 const stripCustom = (v) => (String(v || '').startsWith('custom-') ? String(v).slice(7) : String(v || ''));
@@ -21,16 +22,36 @@ export const findItemIdForRow = (projectData, row, scheduled = getScheduledClass
     const div = norm(stripCustom(parseDivisionId(ci.divisionId).divisionName));
     return div === want || norm(shortName(div)) === want;
   });
+  // Pure Bred and Half-Bred share names: keep to the row's sub-type and off the other one's boxes.
+  const others = new Set();
+  if (row.subType) {
+    const own = cands.filter((ci) => ci.discipline?.sub_association_type === row.subType);
+    if (own.length > 0) {
+      cands.filter((ci) => !own.includes(ci)).forEach((ci) => others.add(ci.id));
+      cands = own;
+    }
+  }
+  // A two-go class has one schedule item per go: keep to this row's go.
+  if (row.goNumber) {
+    const sameGo = cands.filter((ci) => ci.goNumber === row.goNumber);
+    if (sameGo.length > 0) {
+      cands.filter((ci) => !sameGo.includes(ci)).forEach((ci) => others.add(ci.id));
+      cands = sameGo;
+    }
+  }
   const assoc = norm(row.associationId);
   const sameAssoc = cands.filter((ci) => norm(ci.assocId) === assoc);
   if (assoc && sameAssoc.length > 0) cands = sameAssoc;
   // A schedule box may list plain division ids or "disciplineId::divisionId".
-  const ids = new Set(cands.flatMap((ci) => [ci.divisionId, ci.id]));
-  let items = scheduled.filter((sc) => sc.classes?.some((d) => ids.has(d)));
+  const ids = new Set(cands.flatMap((ci) => (ci.goNumber === 2 ? [ci.id] : [ci.divisionId, ci.id])));
+  // A box made with "Add Second Go" lists the first go's id and is marked as second.
+  const firstGoIds = new Set(row.goNumber === 2 ? [...ids].map((d) => String(d).replace(/::go2$/, '')) : []);
+  let items = scheduled.filter((sc) => sc.classes?.some((d) => ids.has(d) || (sc.isSecondGo && firstGoIds.has(d))));
   // Last resort: the class name on the schedule starts with the discipline and ends with the division.
   if (items.length === 0) {
     const disc = norm(row.disciplineName);
     items = scheduled.filter((sc) => {
+      if (sc.classes?.some((d) => others.has(d))) return false;
       const n = norm(sc.className);
       return n.startsWith(disc) && (n.endsWith(want) || n.endsWith(norm(shortName(want))));
     });
@@ -57,7 +78,7 @@ export const orderBySchedule = (projectData, rows) => {
   const byItem = new Map(scheduled.map((sc) => [sc.itemId, sc]));
   const cache = new Map(); // one lookup per class, not per judge
   const withInfo = list.map((r, idx) => {
-    const ck = [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
+    const ck = classIdOf(r);
     if (!cache.has(ck)) cache.set(ck, findItemIdForRow(projectData, r, scheduled));
     const itemId = cache.get(ck);
     return { ...r, classNumber: itemId ? byItem.get(itemId)?.classNumber ?? null : null, scheduleItemId: itemId || null, _pos: itemId ? position.get(itemId) : Infinity, _idx: idx };
@@ -65,8 +86,6 @@ export const orderBySchedule = (projectData, rows) => {
   withInfo.sort((a, b) => (a._pos === b._pos ? a._idx - b._idx : a._pos - b._pos));
   return withInfo.map(({ _pos, _idx, ...r }) => r);
 };
-
-const classKeyOf = (r) => [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
 
 /**
  * Which completed Scoring Portal sheets belong to which scheduled class.
@@ -78,7 +97,7 @@ export const judgesByClass = (projectData, scoringRows, completedByKey) => {
   const scheduled = getScheduledClasses(projectData);
   const letterIndex = new Map(); // class key -> how many judges seen so far (for A, B, C)
   (scoringRows || []).forEach((r) => {
-    const ck = classKeyOf(r);
+    const ck = classIdOf(r);
     const idx = letterIndex.get(ck) || 0;
     letterIndex.set(ck, idx + 1);
     const done = completedByKey?.[r.key];
@@ -89,7 +108,7 @@ export const judgesByClass = (projectData, scoringRows, completedByKey) => {
     out[itemId].push({
       key: r.key,
       judgeName: r.judgeName || '',
-      title: judgeTitle(idx, r.judgeName),
+      title: `${judgeTitle(idx, r.judgeName)}${r.isTiebreaker ? ' (Tiebreaker)' : ''}`,
       results: done.results || [],
       completedAt: done.completed_at || null,
     });

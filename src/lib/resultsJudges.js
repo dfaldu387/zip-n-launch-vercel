@@ -1,8 +1,9 @@
 // Results Entry: the judge lines of each scheduled class. Pure helpers, tested in resultsJudges.test.js.
 import { judgeTitle } from '@/lib/classSheetRows';
 import { isManualResult } from '@/lib/manualResults';
+import { classIdOf, withSubLabel } from '@/lib/scoringSubTypes';
 
-export const classKeyOf = (r) => [r.associationId, r.disciplineName, r.divisionName, r.goNumber || 0].join('|');
+export const classKeyOf = classIdOf;
 
 /**
  * { [scheduleItemId]: [{ key, row, title, group }] }. One schedule box can hold more than one
@@ -16,12 +17,12 @@ export const judgeLinesByClass = (rows) => {
     const index = seen.get(ck) || 0;
     seen.set(ck, index + 1);
     if (!row.scheduleItemId) return;
-    (out[row.scheduleItemId] ||= []).push({ key: row.key, row, title: judgeTitle(index, row.judgeName), group: '' });
+    (out[row.scheduleItemId] ||= []).push({ key: row.key, row, title: `${judgeTitle(index, row.judgeName)}${row.isTiebreaker ? ' (Tiebreaker)' : ''}`, group: '' });
   });
   Object.values(out).forEach((lines) => {
     if (new Set(lines.map((l) => classKeyOf(l.row))).size < 2) return;
     lines.forEach((l) => {
-      l.group = `${l.row.associationId || ''} ${l.row.divisionName || ''}${l.row.goNumber ? ` (Go ${l.row.goNumber})` : ''}`.trim();
+      l.group = withSubLabel(`${l.row.associationId || ''} ${l.row.divisionName || ''}${l.row.goNumber ? ` (Go ${l.row.goNumber})` : ''}`.trim(), l.row);
     });
   });
   return out;

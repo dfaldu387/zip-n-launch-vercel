@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabaseClient';
 import { SHEET_TYPES, DEFAULT_SHEET_TYPE } from '@/lib/scoringSheetTypes';
+import { sortPenaltyRules } from '@/lib/scoringSheetInfo';
 
 // 1.5 -> "1½", -0.5 -> "-½", 0.25 -> "¼". Anything else stays a plain number.
 const FRACTIONS = { 0.25: '¼', 0.5: '½', 0.75: '¾' };
@@ -153,7 +154,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
     // Fill the form from another discipline's rules. Not saved until Save is clicked.
     const applyCopied = (source) => {
         setStartingScore(String(source.starting_score ?? 70));
-        setPenalties((source.penalties || []).map(x => ({ id: newId(), name: x.name || '', points: x.points ?? '', kind: x.kind || 'normal' })));
+        setPenalties(sortPenaltyRules(source.penalties).map(x => ({ id: newId(), name: x.name || '', points: x.points ?? '', kind: x.kind || 'normal' })));
         setScores([...(source.maneuver_scores || [])].map(Number).sort((a, b) => a - b));
         setLabels({ ...(source.score_labels || {}) });
         setManeuverNames(readManeuvers(source.maneuver_names, source.maneuver_off));
@@ -167,7 +168,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
     // Reload the form whenever a different discipline (or a fresh save) comes in.
     useEffect(() => {
         const s = String(rules.starting_score ?? 70);
-        const p = (rules.penalties || []).map(x => ({ id: x.id || newId(), name: x.name || '', points: x.points ?? '', kind: x.kind || 'normal' }));
+        const p = sortPenaltyRules(rules.penalties).map(x => ({ id: x.id || newId(), name: x.name || '', points: x.points ?? '', kind: x.kind || 'normal' }));
         const m = [...(rules.maneuver_scores || [])].map(Number).sort((a, b) => a - b);
         setStartingScore(s);
         setPenalties(p);
@@ -223,6 +224,14 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
     const updatePenalty = (id, patch) => setPenalties(list => list.map(p => (p.id === id ? { ...p, ...patch } : p)));
     const addPenalty = (kind = 'normal') => setPenalties(list => [...list, { id: newId(), name: kind === 'zero' ? 'ZERO' : kind === 'dq' ? 'DQ' : '', points: '', kind }]);
 
+    const movePenalty = (i, dir) => setPenalties(list => {
+        const j = i + dir;
+        if (j < 0 || j >= list.length) return list;
+        const next = [...list];
+        [next[i], next[j]] = [next[j], next[i]];
+        return next;
+    });
+
     const addScore = (value) => {
         const n = Number(value);
         if (value === '' || !Number.isFinite(n)) return;
@@ -252,6 +261,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
             name: p.name.trim(),
             kind: p.kind,
             points: p.kind === 'normal' ? Number(p.points) : 0,
+            ordered: true,
         }));
 
         // Scores and notes are saved by maneuver position. If horses are already scored in a class
@@ -351,7 +361,7 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
                     <div>
                         <h3 className="text-base font-semibold">Penalties</h3>
                         <p className="text-sm text-muted-foreground">
-                            {isTime ? 'Each penalty adds seconds to the time, for example Barrel Knocked Down = 5 seconds. A horse with no time is marked "DQ / No time" on the score sheet.' : 'A horse can have several penalties. ZERO and DQ are special.'}
+                            {isTime ? 'Each penalty adds seconds to the time, for example Barrel Knocked Down = 5 seconds. A horse with no time is marked "DQ / No time" on the score sheet.' : 'A horse can have several penalties. ZERO and DQ are special.'} Use the arrows to set the order the judge sees.
                         </p>
                     </div>
                     <div className="flex gap-2">
@@ -365,11 +375,11 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
                     <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">No penalties yet.</p>
                 ) : (
                     <div className="space-y-2">
-                        <div className="hidden sm:grid grid-cols-[1fr_110px_230px_40px] gap-2 px-1 text-xs font-medium text-muted-foreground">
+                        <div className="hidden sm:grid grid-cols-[1fr_110px_230px_120px] gap-2 px-1 text-xs font-medium text-muted-foreground">
                             <span>Name</span><span>{isTime ? 'Seconds' : 'Points'}</span><span>Type</span><span />
                         </div>
-                        {penalties.map(p => (
-                            <div key={p.id} className="grid grid-cols-1 sm:grid-cols-[1fr_110px_230px_40px] gap-2 items-center rounded-md border p-2 sm:border-0 sm:p-0">
+                        {penalties.map((p, i) => (
+                            <div key={p.id} className="grid grid-cols-1 sm:grid-cols-[1fr_110px_230px_120px] gap-2 items-center rounded-md border p-2 sm:border-0 sm:p-0">
                                 <Input placeholder="Penalty name" value={p.name} onChange={e => updatePenalty(p.id, { name: e.target.value })} />
                                 <Input type="number" step="0.5" min="0" inputMode="decimal" placeholder={p.kind === 'normal' ? (isTime ? 'e.g. 5' : 'e.g. 1') : '—'}
                                     disabled={p.kind !== 'normal'} value={p.kind === 'normal' ? p.points : ''}
@@ -380,8 +390,12 @@ const ScoringRulesEditor = ({ disciplineId, associationId, rules, onSaved }) => 
                                         {Object.entries(isTime ? { ...KIND_LABEL, normal: 'Normal (add seconds)' } : KIND_LABEL).map(([k, label]) => <SelectItem key={k} value={k}>{label}</SelectItem>)}
                                     </SelectContent>
                                 </Select>
-                                <Button variant="ghost" size="icon" className="text-destructive" aria-label="Remove penalty"
-                                    onClick={() => setPenalties(list => list.filter(x => x.id !== p.id))}><Trash2 className="h-4 w-4" /></Button>
+                                <div className="flex items-center justify-end">
+                                    <Button variant="ghost" size="sm" disabled={i === 0} onClick={() => movePenalty(i, -1)} aria-label="Move up">&uarr;</Button>
+                                    <Button variant="ghost" size="sm" disabled={i === penalties.length - 1} onClick={() => movePenalty(i, 1)} aria-label="Move down">&darr;</Button>
+                                    <Button variant="ghost" size="icon" className="text-destructive" aria-label="Remove penalty"
+                                        onClick={() => setPenalties(list => list.filter(x => x.id !== p.id))}><Trash2 className="h-4 w-4" /></Button>
+                                </div>
                             </div>
                         ))}
                     </div>

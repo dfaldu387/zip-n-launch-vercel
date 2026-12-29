@@ -1,3 +1,4 @@
+import { withSubLabel } from '@/lib/scoringSubTypes';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -82,7 +83,7 @@ const ScoringManualEntryPage = () => {
             <p className="text-sm text-muted-foreground">This QR code fits more than one line. Pick the right one.</p>
             {matches.map((m) => (
               <Button key={m.key} variant="outline" className="h-auto w-full justify-start whitespace-normal py-2 text-left" onClick={() => setParams({ qr: qrId, key: m.key }, { replace: true })}>
-                {m.disciplineName} · {m.divisionName}{m.goNumber ? ` (Go ${m.goNumber})` : ''} · {m.judgeName} · {formatSheetDate(m.date)}
+                {withSubLabel(m.disciplineName, m)} · {m.divisionName}{m.goNumber ? ` (Go ${m.goNumber})` : ''} · {m.judgeName} · {formatSheetDate(m.date)}
               </Button>
             ))}
           </div>
@@ -95,7 +96,7 @@ const ScoringManualEntryPage = () => {
     return (
       <>
         <div className="mb-4 rounded-lg border p-4">
-          <h2 className="text-lg font-semibold">{line.disciplineName} · {line.divisionName}{line.goNumber ? ` (Go ${line.goNumber})` : ''}</h2>
+          <h2 className="text-lg font-semibold">{withSubLabel(line.disciplineName, line)} · {line.divisionName}{line.goNumber ? ` (Go ${line.goNumber})` : ''}</h2>
           <p className="text-sm text-muted-foreground">
             {line.classNumber != null ? `Class ${line.classNumber} · ` : ''}{line.associationId} · Judge: {line.judgeName || '—'} · {formatSheetDate(line.date)}
           </p>

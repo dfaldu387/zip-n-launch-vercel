@@ -59,7 +59,7 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
   sb.settings = { ...sb.settings, numberingMode: ls.numberingMode, startClassNumber: ls.startClassNumber || 1 };
   const numberedBill = renumberShowBill(sb);
 
-  const doc = new jsPDF('p', 'pt', 'letter');
+  const doc = new jsPDF(ls.pageOrientation === 'landscape' ? 'l' : 'p', 'pt', 'letter');
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 36;
@@ -264,19 +264,45 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
   drawBackground();
 
   // --- Helpers ---
+  // Classes flow down one column, then the next, then onto a new page. The show header spans the page.
+  const columnCount = ls.columns || 1;
+  const columnGap = 18;
+  const columnWidth = (contentWidth - columnGap * (columnCount - 1)) / columnCount;
+  let column = 0;
+  let columnTop = margin;
+  const left = () => margin + column * (columnWidth + columnGap);
+  const center = () => left() + columnWidth / 2;
+
+  const newPage = () => {
+    doc.addPage();
+    drawBackground();
+    y = margin;
+    column = 0;
+    columnTop = margin;
+  };
+
   const checkPageBreak = (needed) => {
-    if (y + needed > pageHeight - margin - footerHeight) {
-      doc.addPage();
-      drawBackground();
-      y = margin;
+    if (y + needed <= pageHeight - margin - footerHeight) return;
+    if (column < columnCount - 1) {
+      column += 1;
+      y = columnTop;
+    } else {
+      newPage();
     }
   };
 
-  const drawHorizontalRule = (weight = 0.5) => {
+  const drawHorizontalRule = (weight = 0.5, x = left(), width = columnWidth) => {
     doc.setLineWidth(weight);
     doc.setDrawColor(0);
-    doc.line(margin, y, pageWidth - margin, y);
+    doc.line(x, y, x + width, y);
     y += 2;
+  };
+
+  // Centred text in the column, wrapped when it is too long. Leaves y on the last line.
+  const centerText = (text, step) => {
+    const lines = doc.splitTextToSize(String(text || ''), columnWidth);
+    doc.text(lines, center(), y, { align: 'center' });
+    y += step * (lines.length - 1);
   };
 
   // ============================================================
@@ -320,10 +346,11 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
     }
 
     y += 4;
-    drawHorizontalRule(1.5);
+    drawHorizontalRule(1.5, margin, contentWidth);
     y += 8;
   };
   drawShowHeader();
+  columnTop = y;
 
   // ============================================================
   // DAYS & ARENAS
@@ -340,10 +367,9 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
 
     // Each day on its own sheet, with the show header, so one day can be printed alone
     if (ls.newPagePerDay && printedDays > 0) {
-      doc.addPage();
-      drawBackground();
-      y = margin;
+      newPage();
       drawShowHeader();
+      columnTop = y;
     }
     printedDays += 1;
 
@@ -357,17 +383,18 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
         doc.setFillColor(240, 240, 240);
         doc.setDrawColor(0);
         doc.setLineWidth(1);
-        doc.rect(margin + 60, y, contentWidth - 120, dayHeaderHeight, 'FD');
+        const inset = columnCount > 1 ? 0 : 60;
+        doc.rect(left() + inset, y, columnWidth - inset * 2, dayHeaderHeight, 'FD');
         doc.setFontSize(fonts.day);
         doc.setFont(undefined, 'bold');
-        doc.text(day.label || day.date, pageWidth / 2, y + dayHeaderHeight * 0.65, { align: 'center' });
+        doc.text(day.label || day.date, center(), y + dayHeaderHeight * 0.65, { align: 'center' });
         y += dayHeaderHeight + 12;
       } else if (ls.daySeparatorStyle === 'line') {
         drawHorizontalRule(0.75);
         y += 4;
         doc.setFontSize(fonts.day);
         doc.setFont(undefined, 'bold');
-        doc.text(day.label || day.date, pageWidth / 2, y, { align: 'center' });
+        centerText(day.label || day.date, fonts.day + 2);
         y += fonts.day + 2;
         drawHorizontalRule(0.75);
         y += 8;
@@ -375,7 +402,7 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
         // 'none' — just text
         doc.setFontSize(fonts.day);
         doc.setFont(undefined, 'bold');
-        doc.text(day.label || day.date, pageWidth / 2, y, { align: 'center' });
+        centerText(day.label || day.date, fonts.day + 2);
         y += fonts.day + 8;
       }
     }
@@ -387,7 +414,7 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
       doc.setFontSize(fonts.body);
       doc.setFont(undefined, 'italic');
       for (const line of hoursLines) {
-        doc.text(line, pageWidth / 2, y, { align: 'center' });
+        centerText(line, fonts.body + 4);
         y += fonts.body + 4;
       }
       doc.setFont(undefined, 'normal');
@@ -411,17 +438,17 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
         if (ls.arenaSeparatorStyle === 'bold-line') {
           drawHorizontalRule(1.2);
           y += 2;
-          doc.text(arenaLabel, pageWidth / 2, y, { align: 'center' });
+          centerText(arenaLabel, fonts.arena + 2);
           y += fonts.arena + 2;
           drawHorizontalRule(1.2);
           y += lineH;
         } else if (ls.arenaSeparatorStyle === 'line') {
-          doc.text(arenaLabel, pageWidth / 2, y, { align: 'center' });
+          centerText(arenaLabel, fonts.arena + 2);
           y += 2;
           drawHorizontalRule(0.5);
           y += lineH;
         } else {
-          doc.text(arenaLabel, pageWidth / 2, y, { align: 'center' });
+          centerText(arenaLabel, fonts.arena + 2);
           y += fonts.arena + lineH;
         }
       }
@@ -433,10 +460,11 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
           y += 6;
           doc.setFontSize(fonts.sub);
           doc.setFont(undefined, 'bold');
-          doc.text(item.title, pageWidth / 2, y, { align: 'center' });
+          centerText(item.title, lineH);
           y += 4;
           doc.setLineWidth(0.3);
-          doc.line(margin + 80, y, pageWidth - margin - 80, y);
+          const inset = columnCount > 1 ? 20 : 80;
+          doc.line(left() + inset, y, left() + columnWidth - inset, y);
           y += 10;
           continue;
         }
@@ -448,7 +476,7 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
           doc.setFontSize(fonts.body);
           doc.setFont(undefined, 'bolditalic');
           const breakText = item.duration ? `${item.title} \u2013 ${item.duration}` : item.title;
-          doc.text(breakText, pageWidth / 2, y, { align: 'center' });
+          centerText(breakText, lineH);
           y += lineH;
           continue;
         }
@@ -459,7 +487,7 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
           y += 4;
           doc.setFontSize(fonts.body);
           doc.setFont(undefined, 'bolditalic');
-          doc.text(item.title, pageWidth / 2, y, { align: 'center' });
+          centerText(item.title, lineH);
           y += lineH;
           continue;
         }
@@ -470,8 +498,9 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
           doc.setFontSize(fonts.body);
           doc.setFont(undefined, 'normal');
           const customText = item.content ? `${item.title}: ${item.content}` : item.title;
-          doc.text(customText, margin + 10, y, { maxWidth: contentWidth - 20 });
-          y += lineH;
+          const customLines = doc.splitTextToSize(customText, columnWidth - 20);
+          doc.text(customLines, left() + 10, y);
+          y += lineH * customLines.length;
           continue;
         }
 
@@ -487,14 +516,14 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
             const numStr = ls.showNumbers && item.number ? `${item.number}.` : '';
             if (numStr) {
               doc.setFont(undefined, 'bold');
-              doc.text(numStr, margin, y);
+              doc.text(numStr, left(), y);
             }
 
             const titleText = item.title || classDetails[0]?.name || 'Untitled';
             doc.setFont(undefined, 'normal');
             // Long lines wrap; move down by as many lines as were printed
-            const lines = doc.splitTextToSize(tag ? `${titleText} - ${tag}` : titleText, contentWidth - 40);
-            doc.text(lines, margin + 32, y);
+            const lines = doc.splitTextToSize(tag ? `${titleText} - ${tag}` : titleText, columnWidth - 40);
+            doc.text(lines, left() + 32, y);
             y += lineH * lines.length;
           } else {
             checkPageBreak(16 + classDetails.length * (lineH - 1));
@@ -502,18 +531,20 @@ export async function generateShowBillPdf(showBill, allClassItems, associationsD
             doc.setFont(undefined, 'bold');
 
             const numStr = ls.showNumbers && item.number ? `${item.number}.` : '';
-            if (numStr) doc.text(numStr, margin, y);
-            doc.text(item.title || 'Grouped Classes', margin + 32, y);
-            y += lineH;
+            if (numStr) doc.text(numStr, left(), y);
+            const groupLines = doc.splitTextToSize(item.title || 'Grouped Classes', columnWidth - 40);
+            doc.text(groupLines, left() + 32, y);
+            y += lineH * groupLines.length;
 
             doc.setFont(undefined, 'normal');
             doc.setFontSize(fonts.body - 1);
             classDetails.forEach(cls => {
-              checkPageBreak(lineH - 1);
               const classTag = ls.showAssociations ? getClassTag(cls, associationsData) : '';
               const line = item.classLabels?.[cls.id] || (classTag ? `${cls.name} - ${classTag}` : cls.name);
-              doc.text(`     ${line}`, margin + 36, y);
-              y += lineH - 1;
+              const classLines = doc.splitTextToSize(line, columnWidth - 52);
+              checkPageBreak((lineH - 1) * classLines.length);
+              doc.text(classLines, left() + 48, y);
+              y += (lineH - 1) * classLines.length;
             });
           }
         }

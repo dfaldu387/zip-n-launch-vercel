@@ -6,9 +6,11 @@ import { publicSheetOf } from '@/lib/classSheetRows';
 import { classNumbersShown } from '@/lib/showBillUtils';
 import { getScheduledClasses } from '@/lib/resultsUtils';
 import { photoIdsForJudges, matchQrToRows } from '@/lib/manualResults';
+import { classIdOf, withSubLabel } from '@/lib/scoringSubTypes';
 
 export const sameClass = (a, b) => a.associationId === b.associationId && a.disciplineName === b.disciplineName
-  && a.divisionName === b.divisionName && (a.goNumber || 0) === (b.goNumber || 0);
+  && a.divisionName === b.divisionName && (a.goNumber || 0) === (b.goNumber || 0)
+  && classIdOf(a) === classIdOf(b);
 
 export const classKeysOf = (rows, row) => (row ? rows.filter((r) => sameClass(r, row)).map((r) => r.key) : []);
 
@@ -67,11 +69,11 @@ export const setClassPosted = async (showId, { rows, row, book, show, only }, on
       const index = judges.indexOf(judge);
       const slot = scheduled.find((sc) => sc.itemId === judge.scheduleItemId);
       const publicSheet = publicSheetOf(sheetForJudge(data, book, judge), {
-        classKey: [judge.associationId, judge.disciplineName, judge.divisionName, judge.goNumber || 0].join('|'),
+        classKey: classIdOf(judge),
         scheduleItemId: judge.scheduleItemId || null,
         classNumber: numbered ? judge.classNumber ?? null : null,
         association: judge.associationId || '',
-        discipline: judge.disciplineName || '',
+        discipline: withSubLabel(judge.disciplineName || '', judge),
         division: judge.divisionName || '',
         go: judge.goNumber || null,
         date: judge.date || null,
