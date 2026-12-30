@@ -397,30 +397,36 @@ const ShowScoringPortalPage = () => {
                   )}
                   {filteredRows.map((r, i) => {
                     const done = completed[r.key];
+                    // Each class is one box: its details are written once, then one line per judge.
+                    const newClass = i === 0 || r.classKey !== filteredRows[i - 1].classKey;
+                    const shared = newClass ? '' : ' !text-transparent select-none [&>*]:invisible';
                     return (
                       <React.Fragment key={r.key}>
-                        <tr data-key={r.key} className={`cursor-pointer border-t hover:bg-muted/40 ${r.key === lastKey ? 'bg-primary/10' : ''}`} onClick={() => open(r)}>
-                          <td className="px-2 py-2.5 text-muted-foreground">{r.classNumber != null ? r.classNumber : '—'}</td>
-                          <td className="px-2 py-2.5">{r.associationId || '—'}</td>
-                          <td className="px-2 py-2.5">
+                        {newClass && i > 0 && (
+                          <tr aria-hidden="true"><td colSpan={postingReady ? 15 : 14} className="h-3 border-y border-slate-300 bg-slate-100 p-0 dark:border-slate-700 dark:bg-slate-900" /></tr>
+                        )}
+                        <tr data-key={r.key} className={`cursor-pointer hover:bg-muted/60 ${newClass ? '' : 'border-t border-dashed'} ${r.key === lastKey ? 'bg-primary/5' : 'bg-background'}`} onClick={() => open(r)}>
+                          <td className="border-l-4 border-l-primary px-2 py-2.5 font-semibold"><span className={newClass ? '' : 'invisible'}>{r.classNumber != null ? r.classNumber : '—'}</span></td>
+                          <td className={`px-2 py-2.5${shared}`}>{r.associationId || '—'}</td>
+                          <td className={`px-2 py-2.5 font-medium${shared}`}>
                             {r.disciplineName}
                             {r.subLabel && <span className="block text-xs text-muted-foreground">{r.subLabel}</span>}
                           </td>
-                          <td className="px-2 py-2.5">{r.divisionName}</td>
-                          <td className="px-2 py-2.5">{goText(r)}</td>
+                          <td className={`px-2 py-2.5${shared}`}>{r.divisionName}</td>
+                          <td className={`px-2 py-2.5${shared}`}>{goText(r)}</td>
                           <td className="px-2 py-2.5">
                             {r.judgeName || '—'}
-                            {judgeProblem(r) && (viewOnly
+                            {newClass && judgeProblem(r) && (viewOnly
                               ? <span className="block text-xs text-amber-700">{judgeProblem(r)}</span>
                               : <button type="button" className="block text-left text-xs font-semibold text-amber-700 underline" onClick={(e) => { e.stopPropagation(); setFocusKey(r.classKey); }}>{judgeProblem(r)}</button>)}
                             {r.isTiebreaker && <span className="ml-1.5 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">Tiebreaker</span>}
                           </td>
-                          <td className="px-2 py-2.5">
+                          <td className={`px-2 py-2.5${shared}`}>
                             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">{typeLabel(r)}</span>
                             {isCustom(r) && <span className="ml-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-900">Custom</span>}
                             {r.classGroup && <span className="ml-1 text-[10px] uppercase text-muted-foreground">{r.classGroup === 'timed' ? 'Timed class' : 'Additional'}</span>}
                           </td>
-                          <td className="px-2 py-2.5">{formatSheetDate(r.date)}</td>
+                          <td className={`px-2 py-2.5${shared}`}>{formatSheetDate(r.date)}</td>
                           <td className="px-2 py-2.5">
                             {done ? (
                               <button
