@@ -581,8 +581,8 @@ const ShowWorkspacePage = () => {
   });
   const hiddenCount = isCustomized ? allToolKeys.filter((k) => !dashPrefs.added.includes(k)).length : 0;
   const addedCount = allToolKeys.length - hiddenCount;
-  // A customized dashboard starts with its buckets closed; click a name to open it.
-  const isBucketOpen = (name) => bucketOpen[name] ?? !filterActive;
+  // Buckets start open so the tools are visible at once; click a name to close one.
+  const isBucketOpen = (name) => bucketOpen[name] ?? true;
   const toggleBucket = (name) => setBucketOpen((prev) => ({ ...prev, [name]: !isBucketOpen(name) }));
 
   return (
