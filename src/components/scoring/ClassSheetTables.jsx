@@ -101,7 +101,7 @@ export const ScoreTable = ({ sheet: s, sortBy = 'placing', lines, withDescriptio
               <span className="block whitespace-nowrap text-[10px] font-normal text-muted-foreground">{workOrderLabel(l.workOrder)}</span>
             </td>
             {s.maneuvers.map((m, n) => (
-              <td key={`${m}-${n}`} className={`border px-1 py-1 text-center ${fl && (fl.maneuvers.has(n) || fl.penalties.has(n)) ? 'bg-orange-100 ring-1 ring-inset ring-orange-400' : ''}`} title={fl && fl.maneuvers.has(n) ? 'Judges differ a lot on this maneuver' : fl && fl.penalties.has(n) ? 'Judges differ a lot on this penalty' : undefined}>
+              <td key={`${m}-${n}`} className={`border px-1 py-1 text-center ${fl && (fl.maneuvers.has(n) || fl.penalties.has(n)) ? 'bg-orange-100 text-gray-900 ring-1 ring-inset ring-orange-400' : ''}`} title={fl && fl.maneuvers.has(n) ? 'Judges differ a lot on this maneuver' : fl && fl.penalties.has(n) ? 'Judges differ a lot on this penalty' : undefined}>
                 {/* Penalty on top, score below. The top line is kept when empty so all scores line up. */}
                 <span className="block min-h-[1rem] text-red-700">{l.penaltyByManeuver?.[n] ? `-${formatScore(l.penaltyByManeuver[n])}` : ''}</span>
                 <span className="block min-h-[1rem]">{l.scores && l.scores[n] !== null && l.scores[n] !== undefined ? formatScore(l.scores[n]) : ''}</span>
