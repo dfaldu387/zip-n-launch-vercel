@@ -1,10 +1,7 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
-import AddJudgeDialog from '@/components/scoring/AddJudgeDialog';
-import ClassJudgesDialog from '@/components/scoring/ClassJudgesDialog';
 import JudgeBar from '@/components/scoring/JudgeBar';
-import JudgeSetsDialog from '@/components/scoring/JudgeSetsDialog';
 import { classLabel, classList } from '@/lib/scoringJudgeSets';
 
 /** Judges of a show that has no pattern book: the Scoring Portal's judge tools and who judges what. */
@@ -18,11 +15,7 @@ const ShowJudgesPanel = ({ showId }) => {
   return (
     <div className="w-full max-w-4xl text-left">
       {!viewOnly && (
-        <JudgeBar show={show} book={book} onSaved={onSaved}>
-          {rows.length > 0 && <JudgeSetsDialog show={show} book={book} rows={rows} onSaved={onSaved} />}
-          {rows.length > 0 && <ClassJudgesDialog show={show} book={book} rows={rows} onSaved={onSaved} />}
-          <AddJudgeDialog show={show} rows={rows} onAdded={setShow} />
-        </JudgeBar>
+        <JudgeBar show={show} book={book} rows={rows} onSaved={onSaved} onJudgeAdded={setShow} />
       )}
       {classes.length > 0 && (
         <div className="divide-y rounded-lg border">

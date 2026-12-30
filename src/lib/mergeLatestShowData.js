@@ -16,6 +16,7 @@ export const FOREIGN_KEYS = [
   'scoringJudges',     // Scoring Portal: judges picked per class
   'scoringTiebreakers', // Scoring Portal: tiebreaker judge per class
   'scoringJudgeDefault', // Scoring Portal: judges for the whole show
+  'scoringJudgeCounts', // Scoring Portal: number of judges per class
   'scoringJudgeSets',  // Scoring Portal: saved groups of judges
   'sharedStaff',       // Venue & Arena Setup
   'coverImageUrl',     // Housing public page

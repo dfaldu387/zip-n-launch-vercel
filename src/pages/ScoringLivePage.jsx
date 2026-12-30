@@ -15,6 +15,8 @@ import { findDifferences, DEFAULT_LIMITS } from '@/lib/liveDifferences';
 import { classIdOf, withSubLabel } from '@/lib/scoringSubTypes';
 import { ScoreTable, PlacingsTable, BackCompare, ClassSummary, BackSearchBar, sheetsForBack, linesForBack } from '@/components/scoring/ClassSheetTables';
 
+import LiveNow from '@/components/scoring/LiveNow';
+
 const classKey = classIdOf;
 const REFRESH_MS = 3000;
 
@@ -28,7 +30,7 @@ const ScoringLivePage = () => {
   const navigate = useNavigate();
   const { isLoading, show, book, rows, canPost } = useShowScoringClasses(showId);
   const [data, setData] = useState(null);
-  const [view, setView] = useState('placings');
+  const [view, setView] = useState('live');
   const [selected, setSelected] = useState(params.get('key'));
   const [compareBack, setCompareBack] = useState('');
   const [sortBy, setSortBy] = useState('placing');
@@ -124,7 +126,7 @@ const ScoringLivePage = () => {
                 </span>
                 <span className="text-xs text-muted-foreground">{formatSheetDate(start.date)}</span>
                 <span className="ml-2 flex items-center gap-1 text-sm">
-                  {[['placings', 'Compare placings'], ['backs', 'Compare back #'], ['sheets', 'Judge sheets']].map(([v, label]) => (
+                  {[['live', 'Live judging'], ['placings', 'Compare placings'], ['backs', 'Compare back #'], ['sheets', 'Judge sheets']].map(([v, label]) => (
                     <button key={v} type="button" onClick={() => setView(v)}
                       className={`rounded-md border px-2.5 py-1 ${view === v ? 'border-primary bg-primary/10 font-medium' : 'bg-background hover:bg-muted'}`}>{label}</button>
                   ))}
@@ -163,7 +165,15 @@ const ScoringLivePage = () => {
                 <p className="mb-3 rounded-lg border bg-amber-50 px-3 py-2 text-sm text-amber-900">Waiting for judges. Scores will appear here as soon as a judge enters one.</p>
               )}
 
-              <BackSearchBar value={compareBack} onChange={setCompareBack} sheets={sheets} />
+              {view !== 'live' && <BackSearchBar value={compareBack} onChange={setCompareBack} sheets={sheets} />}
+
+              {view === 'live' && (
+                <section className="rounded-lg border p-4">
+                  <h1 className="text-lg font-semibold">Live judging</h1>
+                  <p className="text-xs text-muted-foreground">The horse each judge is scoring now. It moves to the next horse when the judge enters its first score.</p>
+                  <LiveNow judges={judges} sheets={sheets} entries={data.ents} flagFor={flagFor} />
+                </section>
+              )}
 
               {view === 'placings' && (
                 <section className="mt-3 rounded-lg border p-4">
@@ -190,6 +200,12 @@ const ScoringLivePage = () => {
                         {judgeTitle(i, j.judgeName)}
                       </button>
                     ))}
+                    {judges.length > 1 && (
+                      <button type="button" onClick={() => setSelected('all')}
+                        className={`rounded-full border px-3 py-1 text-sm ${selected === 'all' ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}>
+                        All judges
+                      </button>
+                    )}
                     <span className="ml-2 flex items-center gap-1 text-sm">
                       <span className="text-muted-foreground">Sort:</span>
                       {[['placing', 'Placing'], ['order', 'Work order']].map(([v, label]) => (
@@ -199,12 +215,16 @@ const ScoringLivePage = () => {
                     </span>
                   </div>
                   {judges.map((j, i) => {
-                    if ((selected || judges[0].key) !== j.key) return null;
+                    const all = selected === 'all';
+                    if (!all && (selected || judges[0].key) !== j.key) return null;
                     const s = sheets[i];
-                    return s?.lines?.length ? (
-                      <ScoreTable key={j.key} sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} hideNotes flagFor={flagFor} showTime />
-                    ) : (
-                      <p key={j.key} className="text-sm text-muted-foreground">{judgeTitle(i, j.judgeName)} has not scored a horse yet.</p>
+                    return (
+                      <div key={j.key} className={all ? 'mt-4 first:mt-0' : ''}>
+                        {all && <h2 className="text-base font-semibold">{judgeTitle(i, j.judgeName)}</h2>}
+                        {s?.lines?.length
+                          ? <ScoreTable sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} withDescriptions={!all} hideNotes flagFor={flagFor} showTime />
+                          : <p className="text-sm text-muted-foreground">{judgeTitle(i, j.judgeName)} has not scored a horse yet.</p>}
+                      </div>
                     );
                   })}
                 </section>

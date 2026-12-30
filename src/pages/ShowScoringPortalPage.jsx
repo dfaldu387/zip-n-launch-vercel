@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, ClipboardList, ChevronRight, CheckCircle2, Filter, FileText, Globe } from 'lucide-react';
@@ -8,10 +8,8 @@ import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import NoResultsAccess from '@/components/results/NoResultsAccess';
 import SectionAdminButton from '@/components/show/SectionAdminButton';
 import JudgeAccessPanel from '@/components/scoring/JudgeAccessPanel';
-import AddJudgeDialog from '@/components/scoring/AddJudgeDialog';
 import JudgeBar from '@/components/scoring/JudgeBar';
-import JudgeSetsDialog from '@/components/scoring/JudgeSetsDialog';
-import ClassJudgesDialog from '@/components/scoring/ClassJudgesDialog';
+import { judgeNeed, judgesByClass, needText } from '@/lib/scoringJudgeNeed';
 import { formatSheetDate, formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { supabase } from '@/lib/supabaseClient';
@@ -40,6 +38,9 @@ const ShowScoringPortalPage = () => {
   const { isLoading, show, setShow, setScoredKeys, book, rows, canPost, viewOnly } = useShowScoringClasses(showId);
   const { toast } = useToast();
   const [completed, setCompleted] = useState({});
+  // "Choose 2 more judges" on a row opens the assignment window on that class.
+  const [focusKey, setFocusKey] = useState(null);
+  const clearFocus = useCallback(() => setFocusKey(null), []);
   // Posting to the public Results page. postingReady stays false until the posting SQL has been run.
   const [postingReady, setPostingReady] = useState(false);
   const [autoPost, setAutoPost] = useState(false);
@@ -274,9 +275,9 @@ const ShowScoringPortalPage = () => {
   };
 
   const onJudgesSaved = (next, scored) => { setScoredKeys(scored); setShow(next); };
-  const showWide = show?.project_data?.scoringJudgeDefault;
-  // "Different judges per class": classes still waiting for their names.
-  const needsJudges = (r) => showWide?.mode === 'unique' && !show.project_data.scoringJudges?.[r.classKey];
+  // Classes whose judges do not match the number set in step 1.
+  const haveByClass = judgesByClass(rows);
+  const judgeProblem = (r) => needText(haveByClass[r.classKey] || 0, judgeNeed(show?.project_data, r.classKey));
 
   if (!isLoading && show && !canPost) return <NoResultsAccess />;
 
@@ -367,11 +368,7 @@ const ShowScoringPortalPage = () => {
               <span className="ml-auto rounded-full bg-background px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm">Showing {filteredRows.length} of {rows.length}</span>
             </div>
             {show && !viewOnly && (
-              <JudgeBar show={show} book={book} onSaved={onJudgesSaved}>
-                <JudgeSetsDialog show={show} book={book} rows={rows} onSaved={onJudgesSaved} />
-                <ClassJudgesDialog show={show} book={book} rows={rows} onSaved={onJudgesSaved} />
-                <AddJudgeDialog show={show} rows={rows} onAdded={setShow} />
-              </JudgeBar>
+              <JudgeBar show={show} book={book} rows={rows} onSaved={onJudgesSaved} onJudgeAdded={setShow} focusKey={focusKey} onFocusDone={clearFocus} />
             )}
             <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
@@ -413,7 +410,9 @@ const ShowScoringPortalPage = () => {
                           <td className="px-2 py-2.5">{goText(r)}</td>
                           <td className="px-2 py-2.5">
                             {r.judgeName || '—'}
-                            {needsJudges(r) && <span className="block text-xs text-amber-700">Choose {showWide.count} judge{showWide.count === 1 ? '' : 's'}</span>}
+                            {judgeProblem(r) && (viewOnly
+                              ? <span className="block text-xs text-amber-700">{judgeProblem(r)}</span>
+                              : <button type="button" className="block text-left text-xs font-semibold text-amber-700 underline" onClick={(e) => { e.stopPropagation(); setFocusKey(r.classKey); }}>{judgeProblem(r)}</button>)}
                             {r.isTiebreaker && <span className="ml-1.5 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">Tiebreaker</span>}
                           </td>
                           <td className="px-2 py-2.5">

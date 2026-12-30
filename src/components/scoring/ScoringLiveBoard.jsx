@@ -169,7 +169,9 @@ const ScoringLiveBoard = ({ showId, sheetKey, rules, maneuvers, finalScores = nu
   const saveEntry = async (entry, patch) => {
     if (locked) { lockedToast(); return; }
     setAll(entriesRef.current.map((x) => (x.id === entry.id ? { ...x, ...patch } : x)));
-    const { error } = await supabase.from('scoring_entries').update(patch).eq('id', entry.id);
+    // updated_at tells Real-time judging which horse this judge is on.
+    const { error } = await supabase.from('scoring_entries')
+      .update({ ...patch, updated_at: new Date().toISOString() }).eq('id', entry.id);
     if (error) {
       toast({ title: 'Could not save', description: error.message, variant: 'destructive' });
       await load();

@@ -7,13 +7,14 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { useToast } from '@/components/ui/use-toast';
 import { knownJudges } from '@/lib/scoringClasses';
 import { saveJudgeChoices } from '@/lib/scoringJudgeSave';
+import { judgeNeed } from '@/lib/scoringJudgeNeed';
 import { applyJudgeSet, classLabel, classList, removeJudgeSet, saveJudgeSet } from '@/lib/scoringJudgeSets';
 
 const LETTERS = 'ABCDEFGHI';
 const SELECT = 'h-8 rounded-md border bg-background px-2 text-sm';
 
-/** Scoring Portal > "Judge sets": make groups of judges and copy one onto many classes. */
-const JudgeSetsDialog = ({ show, book, rows, onSaved }) => {
+/** Scoring Portal > "Judge Sets": make groups of judges and assign one to many classes. */
+const JudgeSetsDialog = ({ show, book, rows, onSaved, disabled, addJudge = null }) => {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(null); // the set being made or changed
@@ -50,7 +51,7 @@ const JudgeSetsDialog = ({ show, book, rows, onSaved }) => {
 
   const apply = async () => {
     const count = ticked.length;
-    if (await run((data) => applyJudgeSet(data, chosen, ticked), `"${chosen.name}" copied to ${count} class${count === 1 ? '' : 'es'}`)) setTicked([]);
+    if (await run((data) => applyJudgeSet(data, chosen, ticked), `"${chosen.name}" assigned to ${count} class${count === 1 ? '' : 'es'}`)) setTicked([]);
   };
 
   const openChange = (next) => {
@@ -66,12 +67,12 @@ const JudgeSetsDialog = ({ show, book, rows, onSaved }) => {
   return (
     <Dialog open={open} onOpenChange={openChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm"><Copy className="mr-1.5 h-4 w-4" /> Judge sets</Button>
+        <Button type="button" variant="outline" size="sm" disabled={disabled} title={disabled ? 'Choose "Unique judging assignments per class" first' : undefined}><Copy className="mr-1.5 h-4 w-4" /> Judge Sets</Button>
       </DialogTrigger>
       <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col">
         <DialogHeader>
-          <DialogTitle>Judge sets</DialogTitle>
-          <DialogDescription>Make a set of judges, tick the classes, then copy the set onto them.</DialogDescription>
+          <DialogTitle>Judge Sets</DialogTitle>
+          <DialogDescription>Make a set of judges, tick the classes, then assign the set to them.</DialogDescription>
         </DialogHeader>
 
         {names.length === 0 ? (
@@ -130,7 +131,10 @@ const JudgeSetsDialog = ({ show, book, rows, onSaved }) => {
                   <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-destructive" aria-label={`Delete ${s.name}`} disabled={busy} onClick={() => run((data) => removeJudgeSet(data, s.id), 'Judge set deleted')}><Trash2 className="h-4 w-4" /></Button>
                 </div>
               ))}
-              <Button type="button" variant="outline" size="sm" onClick={newSet}>+ New set</Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={newSet}>+ New set</Button>
+                {addJudge}
+              </div>
             </div>
 
             {chosen && (
@@ -143,20 +147,23 @@ const JudgeSetsDialog = ({ show, book, rows, onSaved }) => {
                       checked={allTicked}
                       onChange={() => setTicked((t) => (allTicked ? t.filter((k) => !shown.some((c) => c.classKey === k)) : [...new Set([...t, ...shown.map((c) => c.classKey)])]))}
                     />
-                    Tick all shown
+                    Select all
                   </label>
                 </div>
                 <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
                   {shown.map((c) => (
-                    <label key={c.classKey} className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm">
+                    <label key={c.classKey} className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm even:bg-muted/50">
                       <input type="checkbox" checked={ticked.includes(c.classKey)} onChange={() => toggle(c.classKey)} />
                       <span className="flex-1 font-medium">{classLabel(c)}</span>
-                      <span className="text-xs text-muted-foreground">{c.judges.join(', ') || 'No judge'}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {judgeNeed(show.project_data, c.classKey) > 0 && <b className="mr-2 text-foreground">Needs {judgeNeed(show.project_data, c.classKey)}</b>}
+                        {c.judges.join(', ') || 'No judge'}
+                      </span>
                     </label>
                   ))}
                 </div>
                 <Button type="button" onClick={apply} disabled={busy || ticked.length === 0}>
-                  {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />} Copy "{chosen.name}" to {ticked.length} class{ticked.length === 1 ? '' : 'es'}
+                  {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />} Assign "{chosen.name}" to {ticked.length} class{ticked.length === 1 ? '' : 'es'}
                 </Button>
               </>
             )}
