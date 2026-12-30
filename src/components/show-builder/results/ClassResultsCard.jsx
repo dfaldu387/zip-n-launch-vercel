@@ -11,7 +11,7 @@ import { hasEntryData } from '@/lib/resultsUtils';
 import { uploadResultsScoreSheet, resultsScoreSheetLink, deleteResultsScoreSheet } from '@/lib/resultsScoreSheetFiles';
 import { cn } from '@/lib/utils';
 import JudgeLinesPanel from '@/components/results/JudgeLinesPanel';
-import { lineSource } from '@/lib/resultsJudges';
+import { lineSource, classKeyOf } from '@/lib/resultsJudges';
 import { v4 as uuidv4 } from 'uuid';
 
 const SCORING_TYPES = [
@@ -97,6 +97,8 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
   // A class can be approved once there is something to show: placings or a score sheet.
   const hasData = typedHere || received > 0 || (result.scoreSheets?.length || 0) > 0 || lines.some((l) => photos[l.key]);
   const isFinal = result.status === 'final';
+  // Overall results need two or more judges in the same class.
+  const hasTwoJudges = lines.length > new Set(lines.map((l) => classKeyOf(l.row))).size;
 
   const updateEntry = (entryIdx, field, value) => {
     if (isFinal) return;
@@ -166,6 +168,14 @@ export const ClassResultsCard = ({ classId, result, onChange, arenaName, dayLabe
               </SelectContent>
             </Select>}
             <div className="flex-1" />
+            {hasTwoJudges && (
+              // New tab, so anything typed here and not saved yet is not lost.
+              <Button asChild variant="outline" size="sm" className="h-7 text-xs">
+                <a href={`/horse-show-manager/results-management/${showId}/overall?key=${encodeURIComponent(classId)}`} target="_blank" rel="noopener">
+                  Overall Results
+                </a>
+              </Button>
+            )}
             {isFinal ? (
               <Button variant="outline" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => onReopen(classId)}>
                 Reopen

@@ -154,6 +154,7 @@ const EmployeeReportsPage = lazy(() => import('@/pages/EmployeeReportsPage'));
 const EmployeeSchedulingPage = lazy(() => import('@/pages/EmployeeSchedulingPage'));
 const AwardsManagementPage = lazy(() => import('@/pages/AwardsManagementPage'));
 const ResultsManagementPage = lazy(() => import('@/pages/ResultsManagementPage'));
+const OverallResultsPage = lazy(() => import('@/pages/OverallResultsPage'));
 
 // Shown while a route's chunk is being fetched.
 const PageLoader = () => (
@@ -333,6 +334,7 @@ function App() {
                   <Route path="/horse-show-manager/awards-management/:showId" element={<MembershipRoute><AwardsManagementPage /></MembershipRoute>} />
                   <Route path="/horse-show-manager/results-management" element={<MembershipRoute><ResultsManagementPage /></MembershipRoute>} />
                   <Route path="/horse-show-manager/results-management/:showId" element={<MembershipRoute><ResultsManagementPage /></MembershipRoute>} />
+                  <Route path="/horse-show-manager/results-management/:showId/overall" element={<MembershipRoute><OverallResultsPage /></MembershipRoute>} />
                   <Route path="/collaboration-hub" element={<CollaborationHubPage />} />
                   <Route path="/upload-patterns" element={<PatternUploadLandingPage />} />
                   <Route path="/upload-patterns/new" element={<MembershipRoute><PatternUploadWizardPage /></MembershipRoute>} />
