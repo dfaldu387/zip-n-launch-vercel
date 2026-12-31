@@ -12,6 +12,7 @@ import { judgeTitle, sortLines } from '@/lib/classSheetRows';
 import { loadClassData } from '@/lib/classSheetData';
 import { buildLiveSheets } from '@/lib/liveClassSheets';
 import { findDifferences, DEFAULT_LIMITS } from '@/lib/liveDifferences';
+import { withSeats, countedOnly } from '@/lib/scoringSilence';
 import { classIdOf, withSubLabel } from '@/lib/scoringSubTypes';
 import { ScoreTable, PlacingsTable, BackCompare, ClassSummary, BackSearchBar, sheetsForBack, linesForBack } from '@/components/scoring/ClassSheetTables';
 
@@ -51,7 +52,7 @@ const ScoringLivePage = () => {
   const toggleFlag = (on) => { setFlagOn(on); localStorage.setItem(`${limitsKey}:off`, on ? '0' : '1'); };
 
   const start = useMemo(() => rows.find((r) => r.key === params.get('key')) || null, [rows, params]);
-  const judges = useMemo(() => (start ? rows.filter((r) => classKey(r) === classKey(start)) : []), [rows, start]);
+  const judges = useMemo(() => (start ? withSeats(rows.filter((r) => classKey(r) === classKey(start))) : []), [rows, start]);
   const judgeKeys = judges.map((j) => j.key).join('^');
   const dataRef = useRef(null);
 
@@ -97,7 +98,9 @@ const ScoringLivePage = () => {
 
   const live = useMemo(() => (data ? buildLiveSheets(data, book, judges) : null), [data, book, judges]);
   const sheets = live?.sheets || [];
-  const diffs = useMemo(() => (flagOn && live ? findDifferences(live.sheets, limits) : new Map()), [live, limits, flagOn]);
+  // Comparisons between judges leave out a silenced judge.
+  const counted = countedOnly(judges, sheets);
+  const diffs = useMemo(() => (flagOn && live ? findDifferences(countedOnly(judges, live.sheets).sheets, limits) : new Map()), [live, judges, limits, flagOn]);
   const flagFor = flagOn ? (l) => diffs.get(String(l.backNumber).toLowerCase()) || null : null;
   const back = () => navigate(`/horse-show-manager/scoring-portal/${showId}`);
 
@@ -183,8 +186,8 @@ const ScoringLivePage = () => {
               {view === 'placings' && (
                 <section className="mt-3 rounded-lg border p-4">
                   <h1 className="text-lg font-semibold">Compare placings (live)</h1>
-                  <PlacingsTable judges={judges} sheets={sheetsForBack(sheets, compareBack)} filtered={!!compareBack.trim()} flagFor={flagFor} />
-                  <ClassSummary judges={judges} sheets={sheets} showTime />
+                  <PlacingsTable judges={counted.judges} sheets={sheetsForBack(counted.sheets, compareBack)} filtered={!!compareBack.trim()} flagFor={flagFor} />
+                  <ClassSummary judges={counted.judges} sheets={counted.sheets} showTime />
                 </section>
               )}
 
@@ -192,7 +195,7 @@ const ScoringLivePage = () => {
                 <section className="mt-3 rounded-lg border p-4">
                   <h1 className="text-lg font-semibold">Compare back # (live)</h1>
                   {following && <p className="text-xs text-muted-foreground">Following the horse scored most recently (#{following}). Type a back number above to look at another one.</p>}
-                  <BackCompare judges={judges} sheets={sheets} value={compareBack || following} onChange={setCompareBack} hideNotes flagFor={flagFor} showTime />
+                  <BackCompare judges={counted.judges} sheets={counted.sheets} value={compareBack || following} onChange={setCompareBack} hideNotes flagFor={flagFor} showTime />
                 </section>
               )}
 
@@ -202,7 +205,7 @@ const ScoringLivePage = () => {
                     {judges.map((j, i) => (
                       <button key={j.key} type="button" onClick={() => setSelected(j.key)}
                         className={`rounded-full border px-3 py-1 text-sm ${(selected || judges[0].key) === j.key ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}>
-                        {judgeTitle(i, j.judgeName)}
+                        {judgeTitle(i, j.judgeName)}{j.isSilenced ? ' · Not counted' : ''}
                       </button>
                     ))}
                     {judges.length > 1 && (
@@ -225,7 +228,7 @@ const ScoringLivePage = () => {
                     const s = sheets[i];
                     return (
                       <div key={j.key} className={all ? 'mt-4 first:mt-0' : ''}>
-                        {all && <h2 className="text-base font-semibold">{judgeTitle(i, j.judgeName)}</h2>}
+                        {all && <h2 className="text-base font-semibold">{judgeTitle(i, j.judgeName)}{j.isSilenced ? ' · Not counted' : ''}</h2>}
                         {s?.lines?.length
                           ? <ScoreTable sheet={s} lines={sortLines(linesForBack(s.lines, compareBack), sortBy)} withDescriptions={!all} hideNotes flagFor={flagFor} showTime />
                           : <p className="text-sm text-muted-foreground">{judgeTitle(i, j.judgeName)} has not scored a horse yet.</p>}

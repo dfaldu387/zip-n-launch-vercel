@@ -16,7 +16,8 @@ export const judgeLinesByClass = (rows) => {
     const ck = classKeyOf(row);
     const index = seen.get(ck) || 0;
     seen.set(ck, index + 1);
-    if (!row.scheduleItemId) return;
+    // A silenced judge is not counted; the others keep their letters.
+    if (!row.scheduleItemId || row.isSilenced) return;
     (out[row.scheduleItemId] ||= []).push({ key: row.key, row, title: `${judgeTitle(index, row.judgeName)}${row.isTiebreaker ? ' (Tiebreaker)' : ''}`, group: '' });
   });
   Object.values(out).forEach((lines) => {

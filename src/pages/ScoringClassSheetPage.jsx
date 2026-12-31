@@ -11,6 +11,7 @@ import { formatSheetDate } from '@/lib/scoringSheetInfo';
 import { judgeTitle, sortLines } from '@/lib/classSheetRows';
 import { loadClassData, sheetForJudge } from '@/lib/classSheetData';
 import { classIdOf, withSubLabel } from '@/lib/scoringSubTypes';
+import { withSeats, countedOnly } from '@/lib/scoringSilence';
 import { ScoreTable, PlacingsTable, BackCompare, ClassSummary, BackSearchBar, sheetsForBack, linesForBack } from '@/components/scoring/ClassSheetTables';
 
 const classKey = classIdOf;
@@ -35,7 +36,7 @@ const ScoringClassSheetPage = () => {
   const [compareBack, setCompareBack] = useState('');
 
   const start = useMemo(() => rows.find((r) => r.key === params.get('key')) || null, [rows, params]);
-  const judges = useMemo(() => (start ? rows.filter((r) => classKey(r) === classKey(start)) : []), [rows, start]);
+  const judges = useMemo(() => (start ? withSeats(rows.filter((r) => classKey(r) === classKey(start))) : []), [rows, start]);
   const judgeKeys = judges.map((j) => j.key).join('^');
 
   useEffect(() => {
@@ -59,7 +60,8 @@ const ScoringClassSheetPage = () => {
   const back = () => navigate(`/horse-show-manager/scoring-portal/${showId}`);
   const exportExcel = () => {
     const ok = exportClassSheetToExcel({
-      showName: show?.project_name, info: start, judges, sheets: judges.map(sheetFor), sortBy, dateText: formatSheetDate(start.date),
+      showName: show?.project_name, info: start, sheets: judges.map(sheetFor),
+      judges: judges.map((j) => (j.isSilenced ? { ...j, judgeName: `${j.judgeName} (not counted)` } : j)), sortBy, dateText: formatSheetDate(start.date),
     });
     if (!ok) toast({ title: 'Nothing to export yet', description: 'No judge has finished this class.', variant: 'destructive' });
   };
@@ -110,7 +112,7 @@ const ScoringClassSheetPage = () => {
                     onClick={() => setSelected(j.key)}
                     className={`rounded-full border px-3 py-1 text-sm ${selected === j.key ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}
                   >
-                    {judgeTitle(i, j.judgeName)}
+                    {judgeTitle(i, j.judgeName)}{j.isSilenced ? ' · Not counted' : ''}
                   </button>
                 ))}
                 {view === 'sheets' && <span className="ml-2 flex items-center gap-1 text-sm">
@@ -142,7 +144,7 @@ const ScoringClassSheetPage = () => {
 
               {view === 'sheets' && <div className="mb-3"><BackSearchBar value={compareBack} onChange={setCompareBack} sheets={judges.map(sheetFor)} /></div>}
               {view !== 'sheets' && (() => {
-                const sheets = judges.map(sheetFor);
+                const { judges: counted, sheets } = countedOnly(judges, judges.map(sheetFor));
                 return (
                   <section className="mb-6 rounded-lg border p-4 print:rounded-none print:border-0 print:p-2">
                     <h1 className="text-xl font-semibold">{view === 'placings' ? 'Compare placings' : 'Compare back number'}</h1>
@@ -151,9 +153,9 @@ const ScoringClassSheetPage = () => {
                     </p>
                     <BackSearchBar value={compareBack} onChange={setCompareBack} sheets={sheets} />
                     {view === 'placings'
-                      ? <PlacingsTable judges={judges} sheets={sheetsForBack(sheets, compareBack)} filtered={!!compareBack.trim()} />
-                      : <BackCompare judges={judges} sheets={sheets} value={compareBack} onChange={setCompareBack} showTime />}
-                    <ClassSummary judges={judges} sheets={sheets} showTime />
+                      ? <PlacingsTable judges={counted} sheets={sheetsForBack(sheets, compareBack)} filtered={!!compareBack.trim()} />
+                      : <BackCompare judges={counted} sheets={sheets} value={compareBack} onChange={setCompareBack} showTime />}
+                    <ClassSummary judges={counted} sheets={sheets} showTime />
                   </section>
                 );
               })()}
@@ -165,7 +167,7 @@ const ScoringClassSheetPage = () => {
                 const visibility = isSel ? '' : (printAll ? 'hidden print:block' : 'hidden');
                 return (
                   <section key={j.key} className={`mb-6 rounded-lg border p-4 print:mb-0 ${printAll && i < judges.length - 1 ? 'print:break-after-page' : ''} print:rounded-none print:border-0 print:p-2 ${visibility}`}>
-                    <h1 className="text-xl font-semibold">{judgeTitle(i, j.judgeName)}</h1>
+                    <h1 className="text-xl font-semibold">{judgeTitle(i, j.judgeName)}{j.isSilenced ? ' · Not counted' : ''}</h1>
                     <p className="text-sm">
                       {show?.project_name} · {j.associationId} {withSubLabel(j.disciplineName, j)} · {j.divisionName}{j.goNumber ? ` (Go ${j.goNumber})` : ''} · {formatSheetDate(j.date)}
                     </p>

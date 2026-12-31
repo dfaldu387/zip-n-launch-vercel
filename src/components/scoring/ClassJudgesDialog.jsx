@@ -9,6 +9,7 @@ import { judgeChoices, knownJudges, tiebreakerOf } from '@/lib/scoringClasses';
 import { saveJudgeChoices } from '@/lib/scoringJudgeSave';
 import { classLabel, classList } from '@/lib/scoringJudgeSets';
 import { judgeNeed, needText } from '@/lib/scoringJudgeNeed';
+import { silencedNames } from '@/lib/scoringSilence';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const SELECT = 'h-8 rounded-md border px-2 text-sm';
@@ -83,7 +84,14 @@ const ClassJudgesDialog = ({ show, book, rows, onSaved, disabled, focusKey = nul
             const names = scoringJudges[classKey] || [];
             if (names.length < 2 || !names.includes(scoringTiebreakers[classKey])) delete scoringTiebreakers[classKey];
           });
-          return { ...data, scoringJudges, scoringTiebreakers };
+          // A judge taken off the class is no longer "silenced" either.
+          const scoringSilenced = { ...(data.scoringSilenced || {}) };
+          Object.keys(edits).forEach((classKey) => {
+            const kept = (scoringSilenced[classKey] || []).filter((n) => (scoringJudges[classKey] || []).includes(n));
+            if (kept.length) scoringSilenced[classKey] = kept;
+            else delete scoringSilenced[classKey];
+          });
+          return { ...data, scoringJudges, scoringTiebreakers, scoringSilenced };
         },
       });
       toast({
@@ -127,11 +135,15 @@ const ClassJudgesDialog = ({ show, book, rows, onSaved, disabled, focusKey = nul
                   const locked = c.judges.filter((x) => x && scored.has(c.classKey + x));
                   // A judge who already scored is on the class, picked or not, so show that name.
                   const names = edits[c.classKey] ?? [...new Set([...assigned, ...locked])];
-                  const slots = [...names, ...Array(Math.max(0, need - names.length)).fill('')];
+                  // A silenced judge does not fill a place, so a replacement can be chosen.
+                  const silenced = silencedNames(show.project_data, c.classKey);
+                  const counted = names.filter((n) => n && !silenced.includes(n)).length;
+                  const slots = [...names, ...Array(Math.max(0, need - counted - names.filter((n) => !n).length)).fill(''), ];
                   const unlocked = assigned.length === 0 || changing.includes(c.classKey);
                   const filled = slots.filter(Boolean);
                   const tie = tieEdits[c.classKey] ?? tiebreakerOf(show.project_data, c.classKey);
-                  const missing = needText(filled.length, need);
+                  const counting = filled.filter((n) => !silenced.includes(n)).length;
+                  const missing = needText(counting, need);
                   const choices = judgeChoices(known, c.associationId);
                   const setSlot = (i, value) => setEdits((prev) => ({ ...prev, [c.classKey]: slots.map((s, j) => (j === i ? value : s)) }));
                   return (
@@ -157,9 +169,9 @@ const ClassJudgesDialog = ({ show, book, rows, onSaved, disabled, focusKey = nul
                                 onChange={(e) => setSlot(i, e.target.value)}
                                 className={`${SELECT} ${name ? FILLED : EMPTY}`}
                               >
-                                <option value="">{need && i >= need ? 'Remove' : 'Choose…'}</option>
+                                <option value="">{need && name && counting > need ? 'Remove' : 'Choose…'}</option>
                                 {[...new Set([...choices, ...filled])].map((x) => (
-                                  <option key={x} value={x} disabled={x !== name && slots.includes(x)}>{x}</option>
+                                  <option key={x} value={x} disabled={x !== name && slots.includes(x)}>{x}{silenced.includes(x) ? ' (not counted)' : ''}</option>
                                 ))}
                               </select>
                             </label>

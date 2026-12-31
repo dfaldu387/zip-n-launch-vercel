@@ -12,12 +12,13 @@ const LiveNow = ({ judges, sheets, entries, flagFor = null }) => {
   const now = judges.map((j, i) => {
     const entry = currentHorse(entries, j.key);
     const line = entry ? sheets[i]?.lines.find((l) => String(l.backNumber).toLowerCase() === String(entry.back_number).toLowerCase()) || null : null;
-    return { judge: j, entry, line, flags: line && flagFor ? flagFor(line) : null };
+    // A silenced judge is shown, but never compared with the others.
+    return { judge: j, entry, line, flags: line && flagFor && !j.isSilenced ? flagFor(line) : null };
   });
   // Every judge's row shares the columns, so a class with custom columns uses the longest list.
   const longest = sheets.reduce((best, s) => ((s?.maneuvers.length || 0) > best.maneuvers.length ? s : best), { maneuvers: [], ownNumbers: false });
   const columns = longest.maneuvers;
-  const backs = new Set(now.filter((n) => n.entry).map((n) => String(n.entry.back_number).toLowerCase()));
+  const backs = new Set(now.filter((n) => n.entry && !n.judge.isSilenced).map((n) => String(n.entry.back_number).toLowerCase()));
 
   return (
     <div className="mt-3">
@@ -35,8 +36,8 @@ const LiveNow = ({ judges, sheets, entries, flagFor = null }) => {
           </thead>
           <tbody>
             {now.map(({ judge, entry, line, flags }, i) => (
-              <tr key={judge.key}>
-                <th className="border px-2 py-2 text-left text-xs font-medium">{judgeTitle(i, judge.judgeName)}</th>
+              <tr key={judge.key} className={judge.isSilenced ? 'opacity-50' : ''}>
+                <th className="border px-2 py-2 text-left text-xs font-medium">{judgeTitle(i, judge.judgeName)}{judge.isSilenced && <span className="block">Not counted</span>}</th>
                 <td className="border px-2 py-2 text-center">
                   <span className="block text-3xl font-bold leading-tight">{entry ? `#${entry.back_number}` : '—'}</span>
                   <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${!entry ? 'bg-muted text-muted-foreground' : entry.is_done ? 'bg-emerald-100 text-emerald-900' : 'bg-sky-100 text-sky-900'}`}>

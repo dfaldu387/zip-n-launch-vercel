@@ -15,7 +15,7 @@ export const judgeNeed = (showData, classKey) => {
 
 /** { classKey: judges the class has now }, from the portal rows (one per class and judge). */
 export const judgesByClass = (rows) => rows.reduce((out, r) => {
-    out[r.classKey] = (out[r.classKey] || 0) + (r.judgeName ? 1 : 0);
+    out[r.classKey] = (out[r.classKey] || 0) + (r.judgeName && !r.isSilenced ? 1 : 0);
     return out;
 }, {});
 

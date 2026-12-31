@@ -10,6 +10,9 @@ import SectionAdminButton from '@/components/show/SectionAdminButton';
 import JudgeAccessPanel from '@/components/scoring/JudgeAccessPanel';
 import JudgeBar from '@/components/scoring/JudgeBar';
 import { judgeNeed, judgesByClass, needText } from '@/lib/scoringJudgeNeed';
+import { setSilenced } from '@/lib/scoringSilence';
+import { saveJudgeChoices } from '@/lib/scoringJudgeSave';
+import { buildShowScoringRows } from '@/hooks/useShowScoringClasses';
 import { formatSheetDate, formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { supabase } from '@/lib/supabaseClient';
@@ -199,7 +202,7 @@ const ShowScoringPortalPage = () => {
   const classKey = classIdOf;
   const classJudges = useMemo(() => {
     const m = new Map();
-    rows.forEach((r) => {
+    rows.filter((r) => !r.isSilenced).forEach((r) => {
       const k = classKey(r);
       if (!m.has(k)) m.set(k, []);
       m.get(k).push({ name: r.judgeName || 'Judge', done: !!completed[r.key] });
@@ -275,6 +278,38 @@ const ShowScoringPortalPage = () => {
   };
 
   const onJudgesSaved = (next, scored) => { setScoredKeys(scored); setShow(next); };
+  // Silence a judge (kept, but not counted) or turn them on again.
+  const toggleSilence = async (r, on) => {
+    setBusyKey(r.key);
+    try {
+      let after = null;
+      await saveJudgeChoices({
+        show,
+        book,
+        onSaved: (next, scored) => { after = { next, scored }; onJudgesSaved(next, scored); },
+        change: (data) => setSilenced(data, r.classKey, r.judgeName, on),
+      });
+      // Already on the public page: refresh it so it shows only the counted judges.
+      const nextRows = buildShowScoringRows(after.next, book, after.scored);
+      const classRows = nextRows.filter((x) => x.classKey === r.classKey);
+      if (classRows.some((x) => completed[x.key]?.posted_at)) {
+        const only = classRows.filter((x) => !x.isSilenced && completed[x.key]).map((x) => x.key);
+        const { error } = await setClassPosted(showId, { rows: nextRows, row: classRows[0], book, show: after.next, only }, true);
+        if (error) throw new Error(`Saved, but the public results were not updated: ${error.message}`);
+        const stamp = new Date().toISOString();
+        setCompleted((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => {
+          const line = classRows.find((x) => x.key === k);
+          return [k, line ? { ...v, posted_at: line.isSilenced ? null : stamp } : v];
+        })));
+      }
+      toast({
+        title: on ? `${r.judgeName} is silenced` : `${r.judgeName} is counted again`,
+        description: on ? 'The scores are kept but not counted for this class.' : 'The scores count again for this class.',
+      });
+    } catch (err) {
+      toast({ title: 'Could not change the judge', description: err.message, variant: 'destructive' });
+    } finally { setBusyKey(null); }
+  };
   // Classes whose judges do not match the number set in step 1.
   const haveByClass = judgesByClass(rows);
   const judgeProblem = (r) => needText(haveByClass[r.classKey] || 0, judgeNeed(show?.project_data, r.classKey));
@@ -419,6 +454,14 @@ const ShowScoringPortalPage = () => {
                             {newClass && judgeProblem(r) && (viewOnly
                               ? <span className="block text-xs text-amber-700">{judgeProblem(r)}</span>
                               : <button type="button" className="block text-left text-xs font-semibold text-amber-700 underline" onClick={(e) => { e.stopPropagation(); setFocusKey(r.classKey); }}>{judgeProblem(r)}</button>)}
+                            {r.isSilenced && <span className="ml-1.5 whitespace-nowrap rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-800">Not counted</span>}
+                            {!viewOnly && r.judgeName && !isRowFinal(show?.project_data, r) && (r.isSilenced || (haveByClass[r.classKey] || 0) > 1) && (
+                              <button type="button" disabled={busyKey === r.key} className="mt-0.5 block text-xs text-muted-foreground underline hover:text-foreground"
+                                title={r.isSilenced ? 'Count this judge again' : 'Keep the scores but do not count them'}
+                                onClick={(e) => { e.stopPropagation(); toggleSilence(r, !r.isSilenced); }}>
+                                {r.isSilenced ? 'Turn on again' : 'Silence'}
+                              </button>
+                            )}
                             {r.isTiebreaker && <span className="ml-1.5 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900">Tiebreaker</span>}
                           </td>
                           <td className={`px-2 py-2.5${shared}`}>
@@ -515,6 +558,7 @@ const ShowScoringPortalPage = () => {
                           {postingReady && (
                             <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                               {(() => {
+                                if (r.isSilenced) return <span className="text-xs text-muted-foreground">Not counted</span>;
                                 const ps = postOf(r);
                                 if (viewOnly) {
                                   return ps.state === 'posted'

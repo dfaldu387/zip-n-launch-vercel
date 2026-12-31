@@ -215,6 +215,11 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
                 )}
               </div>
 
+              {sheet.isSilenced && (
+                <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  This judge is silenced for this class. Scores are kept but not counted.
+                </p>
+              )}
               {judgeOwns && (
                 <p className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
                   Judge {sheet.judgeName} has started scoring this class, so only the judge can change these scores. You can view them here.

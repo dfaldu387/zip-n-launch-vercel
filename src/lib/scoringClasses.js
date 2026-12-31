@@ -6,6 +6,7 @@
 // This follows the same rules as the Score Sheets tab (generateScoresheets in
 // PatternBookDialogContent.jsx) but has no screen filters and no PDF lookups, so the
 // portal gets a stable list. If a rule changes in one place, change it in both.
+import { isSilencedRow } from './scoringSilence';
 import { resolveDivisionDates } from '@/lib/divisionDates';
 import { parseDivisionId } from '@/lib/showBillUtils';
 import { forEachPatternSelection, getForcedAssocForDivision } from '@/lib/patternSelectionHelpers';
@@ -180,9 +181,11 @@ export const tiebreakerOf = (showData, classKey) => {
 };
 
 /** Flags the row of each class's tiebreaker judge. */
-export const markTiebreakers = (rows, showData) => rows.map((r) => (
-    r.judgeName && tiebreakerOf(showData, r.classKey) === r.judgeName ? { ...r, isTiebreaker: true } : r
-));
+export const markTiebreakers = (rows, showData) => rows.map((r) => {
+    // A silenced judge is not counted at all, so they cannot break ties either.
+    if (isSilencedRow(showData, r)) return { ...r, isSilenced: true };
+    return r.judgeName && tiebreakerOf(showData, r.classKey) === r.judgeName ? { ...r, isTiebreaker: true } : r;
+});
 
 /**
  * Judge names for one class. `scoredKeys` = sheet keys that already hold saved work: a class

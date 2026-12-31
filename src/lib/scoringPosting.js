@@ -12,7 +12,8 @@ export const sameClass = (a, b) => a.associationId === b.associationId && a.disc
   && a.divisionName === b.divisionName && (a.goNumber || 0) === (b.goNumber || 0)
   && classIdOf(a) === classIdOf(b);
 
-export const classKeysOf = (rows, row) => (row ? rows.filter((r) => sameClass(r, row)).map((r) => r.key) : []);
+// Only the judges who count: a silenced judge is not waited for and not published.
+export const classKeysOf = (rows, row) => (row ? rows.filter((r) => sameClass(r, row) && !r.isSilenced).map((r) => r.key) : []);
 
 /**
  * Where a class is in the posting flow. byKey = saved result rows by sheet key ({ posted_at }).
@@ -37,9 +38,16 @@ export const setClassPhotosPublic = async (showId, { rows, row }, on) => {
     const { data, error } = await supabase.rpc('list_posted_score_sheets', { p_project_id: showId });
     if (error) return { error };
     const judges = rows.filter((r) => sameClass(r, row));
-    const ids = photoIdsForJudges(data?.sheets || [], rows, judges);
-    if (ids.length === 0) return { error: null };
-    return await supabase.from('score_sheet_qr_codes').update({ public_ok: !!on }).in('id', ids);
+    const set = (list, value) => {
+      const ids = list.length ? photoIdsForJudges(data?.sheets || [], rows, list) : [];
+      return ids.length ? supabase.from('score_sheet_qr_codes').update({ public_ok: value }).in('id', ids) : { error: null };
+    };
+    // A silenced judge's photo never goes public.
+    if (on) {
+      const hidden = await set(judges.filter((j) => j.isSilenced), false);
+      if (hidden.error) return hidden;
+    }
+    return await set(on ? judges.filter((j) => !j.isSilenced) : judges, !!on);
   } catch (error) {
     return { error };
   }
@@ -64,7 +72,13 @@ export const setClassPosted = async (showId, { rows, row, book, show, only }, on
     const postedAt = new Date().toISOString();
     const numbered = classNumbersShown(show?.project_data);
     const scheduled = getScheduledClasses(show?.project_data);
-    const published = only ? judges.filter((j) => only.includes(j.key)) : judges;
+    const published = judges.filter((j) => !j.isSilenced && (!only || only.includes(j.key)));
+    const silenced = judges.filter((j) => j.isSilenced).map((j) => j.key);
+    if (silenced.length > 0) {
+      // Take back anything of theirs that was public before.
+      const { error } = await table().update({ posted_at: null, public_sheet: null }).eq('show_id', String(showId)).in('sheet_key', silenced);
+      if (error) return { error };
+    }
     for (const judge of published) {
       const index = judges.indexOf(judge);
       const slot = scheduled.find((sc) => sc.itemId === judge.scheduleItemId);

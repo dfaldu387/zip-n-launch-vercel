@@ -152,7 +152,7 @@ export const PlacingsTable = ({ judges, sheets, filtered = false, flagFor = null
         <thead>
           <tr className="bg-muted/60 print:bg-gray-100">
             <th rowSpan={scored ? 2 : 1} className="border px-2 py-1 text-left">Place</th>
-            {judges.map((j, i) => <th key={j.key} colSpan={heads.length} className="border px-2 py-1">{judgeTitle(i, j.judgeName)}{sheets[i].done ? '' : ' (not completed)'}</th>)}
+            {judges.map((j, i) => <th key={j.key} colSpan={heads.length} className="border px-2 py-1">{judgeTitle(j.seat ?? i, j.judgeName)}{sheets[i].done ? '' : ' (not completed)'}</th>)}
           </tr>
           {scored && (
             <tr className="bg-muted/60 print:bg-gray-100">
@@ -213,7 +213,7 @@ export const BackCompare = ({ judges, sheets, value, onChange, hideNotes = false
         return (
           <div key={j.key} className="mb-4 rounded-lg border p-3 print:break-inside-avoid print:rounded-none print:border-0 print:p-0">
             <h3 className="text-base font-semibold">
-              {judgeTitle(i, j.judgeName)}
+              {judgeTitle(j.seat ?? i, j.judgeName)}
               {line && <span className="ml-2 text-sm font-normal text-muted-foreground">{line.placing ? ordinal(line.placing) : 'No placing'}{s.showTotals ? ` · Total ${totalText(line)}` : ''}</span>}
             </h3>
             {!s.done ? <p className="mt-2 text-sm text-muted-foreground">This judge has not completed the class yet.</p>
@@ -248,7 +248,7 @@ export const ClassSummary = ({ judges, sheets, first = 0, showTime: wantTime = f
             const show = s.done && !timed;
             return (
               <tr key={j.key}>
-                <td className="border px-2 py-1 font-semibold">{judgeTitle(first + i, j.judgeName)}</td>
+                <td className="border px-2 py-1 font-semibold">{judgeTitle(j.seat ?? first + i, j.judgeName)}</td>
                 <td className="border px-2 py-1">{s.done ? sum.entries : '—'}</td>
                 <td className="border px-2 py-1">{s.done ? sum.scored : '—'}</td>
                 <td className="border px-2 py-1">{show ? num(sum.high) : '—'}</td>
