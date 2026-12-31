@@ -4,6 +4,9 @@
 // Body: { action, token, ... }
 //   get   - the show name, the judge's name, the judge's own classes (with the pattern steps and
 //           preview the manager's screen saved for them) and how far each one is.
+//   maneuvers - the number of maneuvers of a custom pattern class. It belongs to the whole class,
+//           so this reads / writes every judge's row of that one class. Writing is refused once a
+//           back number has been added to the class.
 //   query - runs ONE database call for the score sheet screens (the judge page's stand-in for
 //           the Supabase client, see src/lib/judgeDb.js). Only these are allowed:
 //             * scoring_entries / scoring_class_results / scoring_class_settings: ONLY this
@@ -54,8 +57,8 @@ class Refused extends Error {}
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
-    const { action, token, query } = await req.json();
-    if (action !== "get" && action !== "query") return json({ error: "Unknown action." }, 400);
+    const { action, token, query, sheetKey, config } = await req.json();
+    if (action !== "get" && action !== "query" && action !== "maneuvers") return json({ error: "Unknown action." }, 400);
 
     let showId = "", linkId = "", secret = "";
     try {
@@ -103,6 +106,40 @@ serve(async (req: Request): Promise<Response> => {
           ...progress[s.key],
         })),
       });
+    }
+
+    // ── maneuvers ──────────────────────────────────────────────────────────────
+    if (action === "maneuvers") {
+      const sheet = sheets.find((s) => s?.key === sheetKey);
+      // classKeys is written by the show manager's screen; a judge cannot change it.
+      if (!sheet?.isCustom || !Array.isArray(sheet.classKeys) || !sheet.classKeys.includes(sheet.key)) {
+        throw new Refused("The number of maneuvers cannot be changed here yet. Please ask the show office.");
+      }
+      const classKeys: string[] = sheet.classKeys.map(String);
+      const [set, ents] = await Promise.all([
+        admin.from("scoring_class_settings").select("custom_maneuvers, updated_at").eq("show_id", showId).in("sheet_key", classKeys),
+        admin.from("scoring_entries").select("id").eq("show_id", showId).in("sheet_key", classKeys).limit(1),
+      ]);
+      if (set.error || ents.error) throw set.error || ents.error;
+      const latest = (set.data || []).filter((r: any) => r.custom_maneuvers)
+        .sort((a: any, b: any) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))[0];
+      const locked = (ents.data || []).length > 0;
+      if (config == null) return json({ config: latest?.custom_maneuvers || null, locked, saved: false });
+      if (locked) return json({ config: latest?.custom_maneuvers || null, locked, saved: false });
+
+      // Keep only what the screen can send: 12 short names and the hidden numbers.
+      const labels = Array.from({ length: 12 }, (_, i) => String(config?.labels?.[i] ?? "").slice(0, 40));
+      const off = [...new Set((Array.isArray(config?.off) ? config.off : []).map(Number))]
+        .filter((n: any) => Number.isInteger(n) && n >= 1 && n <= 12);
+      if (off.length >= 12) throw new Refused("Keep at least one maneuver on.");
+      const clean = { labels, off };
+      const now = new Date().toISOString();
+      const { error } = await admin.from("scoring_class_settings").upsert(
+        classKeys.map((key) => ({ show_id: showId, sheet_key: key, custom_maneuvers: clean, updated_at: now })),
+        { onConflict: "show_id,sheet_key" },
+      );
+      if (error) return json({ error: error.message || "Could not save." });
+      return json({ config: clean, locked: false, saved: true });
     }
 
     // ── query ──────────────────────────────────────────────────────────────────

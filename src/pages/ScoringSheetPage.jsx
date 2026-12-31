@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Navigation from '@/components/Navigation';
-import { db as supabase } from '@/lib/scoringDb';
+import { db as supabase, judgeManeuvers } from '@/lib/scoringDb';
+import { loadClassManeuvers } from '@/lib/classManeuvers';
 import ScoringHorseList from '@/components/scoring/ScoringHorseList';
 import ScoringNotesBoard from '@/components/scoring/ScoringNotesBoard';
 import ScoringTimeBoard from '@/components/scoring/ScoringTimeBoard';
@@ -61,19 +62,33 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
   const afterComplete = () => (sheet && !judgeContext ? autoPostIfReady(showId, sheet.key, { rows, book, show }) : null);
   const [custom, setCustom] = useState({ ready: false, config: null, locked: false, error: null });
   const classKeysText = classSheetKeys.join('^');
+  // Saving here counts up, so an older answer that arrives late cannot undo the new number.
+  const savedCount = useRef(0);
   useEffect(() => {
     if (!isCustom) return undefined;
     let cancelled = false;
+    const read = () => loadClassManeuvers({ db: supabase, judge: judgeManeuvers(), showId, sheetKey: sheet.key, classKeys: classSheetKeys });
     setCustom({ ready: false, config: null, locked: false, error: null });
     (async () => {
-      const [set, ents] = await Promise.all([
-        supabase.from('scoring_class_settings').select('custom_maneuvers').eq('show_id', String(showId)).eq('sheet_key', sheet.key).maybeSingle(),
-        supabase.from('scoring_entries').select('maneuver_scores, penalties').eq('show_id', String(showId)).in('sheet_key', classSheetKeys),
-      ]);
-      if (cancelled) return;
-      setCustom({ ready: true, config: set.data?.custom_maneuvers || null, locked: hasScoring(ents.data), error: set.error?.message || ents.error?.message || null });
+      let res = await read();
+      // Judge page before the server knows this call: show the judge's own setting, locked.
+      if (res.error && judgeContext) {
+        const own = await supabase.from('scoring_class_settings').select('custom_maneuvers').eq('show_id', String(showId)).eq('sheet_key', sheet.key).maybeSingle();
+        res = { config: own.data?.custom_maneuvers || null, locked: true, error: own.error?.message || null };
+      }
+      if (!cancelled) setCustom({ ready: true, ...res });
     })();
-    return () => { cancelled = true; };
+    // Another judge or the manager may change the number: look again every few seconds.
+    const tick = async () => {
+      if (document.hidden) return;
+      const before = savedCount.current;
+      const res = await read();
+      if (cancelled || res.error || before !== savedCount.current) return;
+      setCustom((c) => (!c.ready || (c.locked === res.locked && JSON.stringify(c.config) === JSON.stringify(res.config)) ? c : { ...c, ...res }));
+    };
+    const timer = setInterval(tick, 4000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { cancelled = true; clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showId, sheet?.key, isCustom, classKeysText]);
   // Admin view only: once the judge (who has an active private link) has a score or penalty on
@@ -91,7 +106,7 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
     })();
     return () => { cancelled = true; };
   }, [showId, sheet?.key, sheet?.judgeName, judgeContext]);
-  const onCustomChanged = useCallback((config) => setCustom((c) => ({ ...c, config })), []);
+  const onCustomChanged = useCallback((config) => { savedCount.current += 1; setCustom((c) => ({ ...c, config })); }, []);
   const back = () => navigate(judgeContext ? judgeContext.homePath : `/horse-show-manager/scoring-portal/${showId}`);
 
   // Rules come from Scoring Manager (one row per discipline).
@@ -225,7 +240,7 @@ const ScoringSheetPage = ({ judgeContext = null }) => {
                 ) : (
                   <>
                     <p className="mb-2 text-xs"><span className="mr-2 rounded bg-violet-100 px-2 py-0.5 font-semibold text-violet-900">Custom</span>This class uses a custom pattern, so the maneuvers are numbered.</p>
-                    <ScoringCustomManeuvers showId={showId} sheetKeys={classSheetKeys} config={custom.config} locked={custom.locked || !!judgeContext} onChanged={onCustomChanged} />
+                    <ScoringCustomManeuvers showId={showId} sheetKey={sheet.key} sheetKeys={classSheetKeys} config={custom.config} locked={custom.locked} onChanged={onCustomChanged} />
                     {!judgeContext && <ScoringDuplicateDialog showId={showId} sheet={sheet} rows={rows} bookData={book?.project_data} />}
                     <ScoringHorseList showId={showId} sheetKey={sheet.key} onCompleted={afterComplete} rules={effective} maneuvers={sheetManeuvers} ownNumbers />
                   </>

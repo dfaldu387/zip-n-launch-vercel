@@ -48,5 +48,11 @@ class JudgeQuery {
 export const createJudgeDb = (token, homePath) => ({
   from: (table) => new JudgeQuery(token, table),
   rpc: async () => ({ data: null, error: { message: 'Not available on the judge page.' } }),
+  // Maneuver number of a custom class (the whole class, so the server does it). No config = just read.
+  maneuvers: async (sheetKey, config) => {
+    const { data, error } = await supabase.functions.invoke('judge-scoring', { body: { action: 'maneuvers', token, sheetKey, config } });
+    if (error || data?.error) return { data: null, error: { message: data?.error || 'Could not reach the server.' } };
+    return { data, error: null };
+  },
   homePath,
 });

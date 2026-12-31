@@ -20,5 +20,8 @@ export const db = {
   rpc: (...args) => current().rpc(...args),
 };
 
+/** The judge page's own maneuver call, or null for the manager. */
+export const judgeManeuvers = () => backend?.maneuvers || null;
+
 /** Where "back to the class list" goes: the manager's portal, or the judge's own page. */
 export const scoringHome = (showId) => backend?.homePath || `/horse-show-manager/scoring-portal/${showId}`;

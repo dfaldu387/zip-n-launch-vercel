@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, Lock } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
-import { db as supabase } from '@/lib/scoringDb';
-import { readCustomConfig, hasScoring, CUSTOM_MANEUVER_COUNT } from '@/lib/customManeuvers';
+import { db as supabase, judgeManeuvers } from '@/lib/scoringDb';
+import { readCustomConfig, CUSTOM_MANEUVER_COUNT } from '@/lib/customManeuvers';
+import { saveClassManeuvers } from '@/lib/classManeuvers';
 
 /**
  * Columns of a custom pattern class: hide unused numbers and type optional wording.
  * One setting for the whole class, so it is saved for every judge's sheet.
  */
-const ScoringCustomManeuvers = ({ showId, sheetKeys, config, locked, onChanged }) => {
+const ScoringCustomManeuvers = ({ showId, sheetKey, sheetKeys, config, locked, onChanged }) => {
   const { toast } = useToast();
   const [open, setOpen] = useState(true);
   const [draft, setDraft] = useState(() => readCustomConfig(config));
@@ -17,23 +18,16 @@ const ScoringCustomManeuvers = ({ showId, sheetKeys, config, locked, onChanged }
 
   const save = async (next) => {
     setDraft(next);
-    // Checked again here: another judge may have started scoring since the page opened.
-    const { data: entries, error: readError } = await supabase.from('scoring_entries')
-      .select('maneuver_scores, penalties').eq('show_id', String(showId)).in('sheet_key', sheetKeys);
-    if (readError || hasScoring(entries)) {
+    const res = await saveClassManeuvers({ db: supabase, judge: judgeManeuvers(), showId, sheetKey, classKeys: sheetKeys, config: next });
+    if (res.locked || res.error) {
       setDraft(readCustomConfig(config));
       toast({
-        title: readError ? 'Could not save maneuvers' : 'Maneuvers are locked',
-        description: readError ? readError.message : 'A horse in this class already has a score or penalty.',
+        title: res.locked ? 'Maneuvers are locked' : 'Could not save maneuvers',
+        description: res.locked ? 'A back number has been added to this class.' : res.error,
         variant: 'destructive',
       });
       return;
     }
-    const { error } = await supabase.from('scoring_class_settings').upsert(
-      sheetKeys.map((key) => ({ show_id: String(showId), sheet_key: key, custom_maneuvers: next, updated_at: new Date().toISOString() })),
-      { onConflict: 'show_id,sheet_key' },
-    );
-    if (error) { toast({ title: 'Could not save maneuvers', description: error.message, variant: 'destructive' }); return; }
     onChanged(next);
   };
 
@@ -66,9 +60,9 @@ const ScoringCustomManeuvers = ({ showId, sheetKeys, config, locked, onChanged }
       {open && (
         <div className="space-y-2 border-t px-4 py-3">
           {locked ? (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5" />Locked: a horse in this class already has a score or penalty.</p>
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5" />Locked: a back number has been added to this class.</p>
           ) : (
-            <p className="text-xs text-muted-foreground">Choose how many maneuvers the pattern has. Wording is optional. This applies to every judge of this class, so set it before scoring starts.</p>
+            <p className="text-xs text-muted-foreground">Choose how many maneuvers the pattern has. Wording is optional. This applies to every judge of this class, so set it before the first back number is added.</p>
           )}
           <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
             This pattern uses

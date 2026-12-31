@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useToast } from '@/components/ui/use-toast';
 import { db as supabase } from '@/lib/scoringDb';
 import { isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
-import { readCustomConfig, hasScoring, CUSTOM_MANEUVER_COUNT } from '@/lib/customManeuvers';
+import { readCustomConfig, CUSTOM_MANEUVER_COUNT } from '@/lib/customManeuvers';
 
 const groupKey = (r) => `${r.divisionName}^${r.goNumber || 0}`;
 
@@ -59,7 +59,7 @@ const ScoringDuplicateDialog = ({ showId, sheet, rows, bookData }) => {
       const allKeys = chosen.flatMap((t) => t.sheetKeys);
       const [{ data: tgtSettings, error: e1 }, { data: tgtEntries, error: e2 }] = await Promise.all([
         supabase.from('scoring_class_settings').select('sheet_key, custom_maneuvers').eq('show_id', String(showId)).in('sheet_key', allKeys),
-        supabase.from('scoring_entries').select('sheet_key, maneuver_scores, penalties').eq('show_id', String(showId)).in('sheet_key', allKeys),
+        supabase.from('scoring_entries').select('sheet_key').eq('show_id', String(showId)).in('sheet_key', allKeys),
       ]);
       if (e1 || e2) throw e1 || e2;
 
@@ -68,7 +68,8 @@ const ScoringDuplicateDialog = ({ showId, sheet, rows, bookData }) => {
       const skipped = [];
       let copied = 0;
       chosen.forEach((t) => {
-        const scored = hasScoring((tgtEntries || []).filter((e) => t.sheetKeys.includes(e.sheet_key)));
+        // Same lock as the class itself: a back number has been added.
+        const scored = (tgtEntries || []).some((e) => t.sheetKeys.includes(e.sheet_key));
         const doManeuvers = copyManeuvers && !scored;
         if (copyManeuvers && scored) skipped.push(t.label);
         if (!doManeuvers && !copyTiebreakers) return;
@@ -104,7 +105,7 @@ const ScoringDuplicateDialog = ({ showId, sheet, rows, bookData }) => {
 
       toast({
         title: `Copied to ${copied} ${copied === 1 ? 'class' : 'classes'}`,
-        description: skipped.length ? `Maneuvers skipped (scoring already started): ${skipped.join(', ')}.` : undefined,
+        description: skipped.length ? `Maneuvers skipped (back numbers already added): ${skipped.join(', ')}.` : undefined,
       });
       setOpen(false);
       setPicked([]);

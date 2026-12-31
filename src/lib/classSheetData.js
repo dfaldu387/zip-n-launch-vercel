@@ -3,6 +3,7 @@
 import { supabase } from '@/lib/supabaseClient';
 import { maneuversForRow, isCustomPatternRow } from '@/lib/scoringPatternManeuvers';
 import { customColumns } from '@/lib/customManeuvers';
+import { latestConfig } from '@/lib/classManeuvers';
 import { SAMPLE_MANEUVERS, DEFAULT_RULES } from '@/lib/scoringSheetInfo';
 import { SHEET_TYPES } from '@/lib/scoringSheetTypes';
 import { LIVE_SAMPLE_MANEUVERS } from '@/lib/scoringLive';
@@ -22,7 +23,7 @@ export const loadClassData = async (showId, judges, book) => {
     // Real pattern steps for this class (D4); null keeps the sample list.
     book?.project_data ? maneuversForRow(supabase, book.project_data, judges[0]) : Promise.resolve(null),
     // Read on its own, so other classes still load if the column is not there yet.
-    supabase.from('scoring_class_settings').select('sheet_key, custom_maneuvers').eq('show_id', id).in('sheet_key', keys),
+    supabase.from('scoring_class_settings').select('sheet_key, custom_maneuvers, updated_at').eq('show_id', id).in('sheet_key', keys),
   ]);
   const failed = results.error || entries.error;
   if (failed) throw failed;
@@ -42,7 +43,7 @@ export const sheetForJudge = (data, book, judge) => {
   const isCustom = sheetType === 'general' && !!book?.project_data && isCustomPatternRow(book.project_data, judge);
   if (sheetType === 'general') {
     const base = isCustom
-      ? customColumns(data.custom.find((s) => s.sheet_key === judge.key)?.custom_maneuvers)
+      ? customColumns(latestConfig(data.custom))
       : (data.steps || SAMPLE_MANEUVERS);
     maneuvers = finalOn ? [...base, rules.final_maneuver.label] : base;
   } else if (sheetType === 'scores') {

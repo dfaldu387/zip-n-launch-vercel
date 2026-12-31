@@ -2,7 +2,7 @@
 // Rows live in scoring_judge_links; the email is sent by the send-judge-scoring-link function.
 import { supabase } from '@/lib/supabaseClient';
 import { invokeAsUser } from '@/lib/edgeFunctions';
-import { withSubLabel } from '@/lib/scoringSubTypes';
+import { classIdOf, withSubLabel } from '@/lib/scoringSubTypes';
 import { isCustomPatternRow, maneuversForRow, patternPreviewForRow } from '@/lib/scoringPatternManeuvers';
 
 const newSecret = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : `${Date.now()}${Math.random().toString(16).slice(2)}`);
@@ -28,6 +28,8 @@ export const sheetsOf = async (rows, judgeName, book) => {
       try { preview = await patternPreviewForRow(supabase, bookData, r); } catch { /* no preview */ }
     }
     return {
+      // Every judge's sheet of this class: the server needs them to save class-wide settings.
+      classKeys: rows.filter((x) => classIdOf(x) === classIdOf(r)).map((x) => x.key),
       key: r.key, classNumber: r.classNumber ?? null, associationId: r.associationId || '',
       disciplineId: r.disciplineId ?? null, disciplineName: r.disciplineName || '',
       divisionName: withSubLabel(r.divisionName || '', r), subType: r.subType || null, goNumber: r.goNumber || 0, date: r.date || null,

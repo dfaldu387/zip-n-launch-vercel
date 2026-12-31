@@ -80,8 +80,13 @@ const ScoringLivePage = () => {
       if (cancelled || error || !ents) return;
       const st = await supabase.from('scoring_class_settings').select('sheet_key, tiebreak, manual_order').eq('show_id', String(showId)).in('sheet_key', keys);
       const settings = st.data || dataRef.current.settings;
-      const same = JSON.stringify(ents) === JSON.stringify(dataRef.current.ents) && JSON.stringify(settings) === JSON.stringify(dataRef.current.settings);
-      if (!same) { dataRef.current = { ...dataRef.current, ents, settings }; setData(dataRef.current); }
+      // The number of maneuvers can change until the first back number is added.
+      const cm = await supabase.from('scoring_class_settings').select('sheet_key, custom_maneuvers, updated_at').eq('show_id', String(showId)).in('sheet_key', keys);
+      const custom = cm.data || dataRef.current.custom;
+      if (cancelled) return;
+      const same = JSON.stringify(ents) === JSON.stringify(dataRef.current.ents) && JSON.stringify(settings) === JSON.stringify(dataRef.current.settings)
+        && JSON.stringify(custom) === JSON.stringify(dataRef.current.custom);
+      if (!same) { dataRef.current = { ...dataRef.current, ents, settings, custom }; setData(dataRef.current); }
       setUpdatedAt(new Date());
     };
     const id = setInterval(tick, REFRESH_MS);
