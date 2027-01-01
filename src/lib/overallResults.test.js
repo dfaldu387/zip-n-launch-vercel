@@ -71,14 +71,9 @@ describe('buildOverallResults', () => {
   });
 
   it('uses only the chosen judges, and an unchosen tie judge can still decide', () => {
-    const rows = buildOverallResults(robert, { judgeUse: 'designated', chosen: [3, 4], tieJudge: 0 });
+    const rows = buildOverallResults(robert, { judgeUse: 'custom', chosen: [3, 4], tieJudge: 0 });
     expect(places(rows).slice(0, 2)).toEqual([['218', 19, 1], ['206', 18, 2]]);
     expect(rows[0].cells.map((c) => c.dropped)).toEqual([true, true, true, false, false]);
-  });
-
-  it('drops the custom number of results', () => {
-    const rows = buildOverallResults(robert, { judgeUse: 'custom', dropHigh: 2, dropLow: 0 });
-    expect(rows.find((r) => r.backNumber === '224').total).toBe(26); // 9 + 8 + 9
   });
 
   it('gives the set points to a horse that is not placed', () => {
@@ -121,6 +116,6 @@ describe('settingsProblem', () => {
 
   it('needs enough judges to drop', () => {
     expect(settingsProblem(judges.slice(0, 2), { judgeUse: 'dropBoth' })).toContain('at least 3 judges');
-    expect(settingsProblem(judges, { judgeUse: 'designated', chosen: [] })).toContain('at least one judge');
+    expect(settingsProblem(judges, { judgeUse: 'custom', chosen: [] })).toContain('at least one judge');
   });
 });

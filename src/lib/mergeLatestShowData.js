@@ -21,6 +21,7 @@ export const FOREIGN_KEYS = [
   'sharedStaff',       // Venue & Arena Setup
   'coverImageUrl',     // Housing public page
   'publicPage',        // Housing public page
+  'overallResults',    // Overall Results: settings saved per class
 ];
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);

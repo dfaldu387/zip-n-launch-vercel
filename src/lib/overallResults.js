@@ -4,12 +4,11 @@
 export const RESULT_TYPES = { placing: 'Placings', scoring: 'Scores' };
 
 export const JUDGE_USE = {
-  all: 'Use all judges',
-  dropHigh: 'Drop highest result (the best one)',
-  dropLow: 'Drop lowest result (the worst one)',
-  dropBoth: 'Drop highest and lowest',
-  designated: 'Chosen judges only',
-  custom: 'Custom (choose judges and how many to drop)',
+  all: 'Utilize All Judges',
+  dropHigh: 'Drop Highest Result',
+  dropLow: 'Drop Lowest Result',
+  dropBoth: 'Drop Highest & Lowest Result',
+  custom: 'Custom Judge Selection',
 };
 
 export const CALCULATIONS = {
@@ -34,9 +33,7 @@ export const defaultOrder = (calc) => (calc === 'placeSum' || calc === 'placeAvg
 export const DEFAULT_SETTINGS = {
   type: 'placing',
   judgeUse: 'all',
-  chosen: null, // judge positions (0 = A) used by 'designated' and 'custom'; null = every judge
-  dropHigh: 1, // 'custom' only
-  dropLow: 1, // 'custom' only
+  chosen: null, // judge positions (0 = A) used by 'custom'; null = every judge
   calc: 'pointsSum',
   order: 'high',
   points: DEFAULT_POINTS,
@@ -48,19 +45,16 @@ export const DEFAULT_SETTINGS = {
 const round = (n) => Math.round(n * 10000) / 10000; // removes 0.1 + 0.2 noise
 const backKey = (v) => String(v ?? '').trim().toLowerCase();
 const isTime = (x) => x.status === 'timed' || x.status === 'no_time';
-const picks = (s) => s.judgeUse === 'designated' || s.judgeUse === 'custom';
 
 /** true for each judge whose results count in the total. */
 export const includedJudges = (count, settings) => {
   const s = { ...DEFAULT_SETTINGS, ...settings };
-  return Array.from({ length: count }, (_, i) => !picks(s) || !s.chosen || s.chosen.includes(i));
+  return Array.from({ length: count }, (_, i) => s.judgeUse !== 'custom' || !s.chosen || s.chosen.includes(i));
 };
 
 /** How many of each horse's best and worst results are left out. */
 export const dropCounts = (settings) => {
   const s = { ...DEFAULT_SETTINGS, ...settings };
-  const n = (v) => Math.max(0, Math.floor(Number(v) || 0));
-  if (s.judgeUse === 'custom') return { high: n(s.dropHigh), low: n(s.dropLow) };
   return {
     high: s.judgeUse === 'dropHigh' || s.judgeUse === 'dropBoth' ? 1 : 0,
     low: s.judgeUse === 'dropLow' || s.judgeUse === 'dropBoth' ? 1 : 0,

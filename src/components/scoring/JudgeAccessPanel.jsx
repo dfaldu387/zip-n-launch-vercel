@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Loader2, Mail, Power, UserCheck } from 'lucide-react';
+import { Loader2, Mail, Power, UserCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
@@ -14,11 +14,11 @@ const sentText = (iso) => {
  * Scoring Portal > "Judge access": email each judge a private link so they can score on
  * their own tablet (the judge page itself comes in Phase 2). Send / Resend makes a new
  * link and the older one stops working. Turn off stops the saved link.
+ * `open` comes from the button at the top of the page; it stays mounted while closed.
  */
-const JudgeAccessPanel = ({ showId, rows, show, book }) => {
+const JudgeAccessPanel = ({ showId, rows, show, book, open }) => {
   const { toast } = useToast();
   const judges = useMemo(() => judgeNamesOf(rows), [rows]);
-  const [open, setOpen] = useState(false);
   const [links, setLinks] = useState({});
   const [emails, setEmails] = useState({});
   const [busy, setBusy] = useState(null);
@@ -46,7 +46,7 @@ const JudgeAccessPanel = ({ showId, rows, show, book }) => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, loaded, showId, toast]);
 
-  if (judges.length === 0) return null;
+  if (!open || judges.length === 0) return null;
 
   const refresh = async () => { setLinks(await loadJudgeLinks(showId)); };
 
@@ -74,13 +74,11 @@ const JudgeAccessPanel = ({ showId, rows, show, book }) => {
 
   return (
     <div className="mb-4 rounded-xl border bg-muted/30">
-      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium">
-        {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-        <UserCheck className="h-4 w-4" /> Judge access
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm font-medium">
+        <UserCheck className="h-4 w-4" /> Judge Access
         <span className="text-xs font-normal text-muted-foreground">Email each judge a private link to score on their own tablet</span>
-      </button>
-      {open && (
-        <div className="space-y-2 border-t px-3 py-3">
+      </div>
+      <div className="space-y-2 border-t px-3 py-3">
           {!loaded ? (
             <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
           ) : judges.map((name) => {
@@ -114,9 +112,8 @@ const JudgeAccessPanel = ({ showId, rows, show, book }) => {
               </div>
             );
           })}
-          <p className="text-xs text-muted-foreground">Sending again makes a new link, and the older link stops working.</p>
-        </div>
-      )}
+        <p className="text-xs text-muted-foreground">Sending again makes a new link, and the older link stops working.</p>
+      </div>
     </div>
   );
 };

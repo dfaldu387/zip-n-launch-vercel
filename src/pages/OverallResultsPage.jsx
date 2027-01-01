@@ -10,6 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { useToast } from '@/components/ui/use-toast';
+import { updateProjectData } from '@/lib/updateProjectData';
+import { isWizardReadOnly } from '@/lib/moduleStatusService';
 import NoResultsAccess from '@/components/results/NoResultsAccess';
 import { supabase } from '@/lib/supabaseClient';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
@@ -125,7 +128,7 @@ const Choices = ({ name, value, options, onChange }) => (
 );
 
 // The five questions, in the order Robert asked for them.
-const SettingsCard = ({ settings, judgeNames, onChange }) => {
+const SettingsCard = ({ settings, judgeNames, onChange, footer }) => {
   const { type, judgeUse, calc, points } = settings;
   const chosen = includedJudges(judgeNames.length, settings);
   const usesPoints = calc === 'pointsSum' || calc === 'pointsAvg';
@@ -161,22 +164,12 @@ const SettingsCard = ({ settings, judgeNames, onChange }) => {
           <select className={selectClass} aria-label="Judges" value={judgeUse} onChange={(e) => onChange({ judgeUse: e.target.value })}>
             {Object.entries(JUDGE_USE).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-          {(judgeUse === 'designated' || judgeUse === 'custom') && judgeNames.map((n, i) => (
+          {judgeUse === 'custom' && judgeNames.map((n, i) => (
             <label key={n + i} className="flex cursor-pointer items-center gap-2 text-sm">
               <Checkbox checked={chosen[i]} onCheckedChange={(on) => toggleJudge(i, on === true)} />
               {n}
             </label>
           ))}
-          {judgeUse === 'custom' && (
-            <div className="grid grid-cols-2 gap-3">
-              {[['dropHigh', 'Drop highest'], ['dropLow', 'Drop lowest']].map(([field, label]) => (
-                <label key={field} className="space-y-1 text-xs text-muted-foreground">
-                  {label}
-                  <Input type="number" min="0" className="h-9" value={settings[field]} onChange={(e) => onChange({ [field]: e.target.value })} />
-                </label>
-              ))}
-            </div>
-          )}
         </Section>
 
         <Section title="3. Calculation">
@@ -218,6 +211,8 @@ const SettingsCard = ({ settings, judgeNames, onChange }) => {
           {tieSelect('tieJudge2', 'Second (if the first cannot decide)')}
           <p className="text-xs text-muted-foreground">Uses that judge&apos;s own placing, even when their result is not counted.</p>
         </Section>
+
+        <div className="border-t pt-4">{footer}</div>
       </CardContent>
     </Card>
   );
@@ -227,14 +222,16 @@ const OverallResultsPage = () => {
   const { showId } = useParams();
   const [searchParams] = useSearchParams();
   const itemId = searchParams.get('key') || '';
-  const { isLoading, show, rows, canPost } = useShowScoringClasses(showId);
+  const { isLoading, show, setShow, rows, canPost, viewOnly } = useShowScoringClasses(showId);
 
   const [saved, setSaved] = useState(null);
   const [liveKeys, setLiveKeys] = useState(() => new Set());
   const [error, setError] = useState('');
-  // Number boxes are kept as typed; the numbers are read from them below.
-  const [form, setForm] = useState(DEFAULT_SETTINGS);
-  const change = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), []);
+  // What was saved for this class; `draft` holds changes not saved yet.
+  const stored = show?.project_data?.overallResults?.[itemId];
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const { toast } = useToast();
 
   const load = useCallback(async () => {
     const id = String(showId);
@@ -264,6 +261,17 @@ const OverallResultsPage = () => {
     });
     return [...byClass.entries()];
   }, [rows, itemId]);
+  // Judges are chosen by position (A, B, C), so use the class with the most judges.
+  const judgeLines = useMemo(() => groups.reduce((most, [, lines]) => (lines.length > most.length ? lines : most), []), [groups]);
+  const base = useMemo(() => {
+    const { judgeNames: _names, ...kept } = stored || {};
+    // Ties start with the judge marked Tiebreaker for this class, else the first judge.
+    const marked = judgeLines.findIndex((l) => l.row.isTiebreaker);
+    return { ...DEFAULT_SETTINGS, tieJudge: Math.max(marked, 0), ...kept };
+  }, [stored, judgeLines]);
+  // Number boxes are kept as typed; the numbers are read from them below.
+  const form = draft || base;
+  const change = useCallback((patch) => setDraft((d) => ({ ...(d || base), ...patch })), [base]);
   const scheduled = useMemo(() => getScheduledClasses(show?.project_data || {}).find((sc) => sc.itemId === itemId), [show, itemId]);
 
   if (isLoading || (!saved && !error)) {
@@ -274,8 +282,42 @@ const OverallResultsPage = () => {
   // An empty or half-typed box counts as 0.
   const num = (v) => Number(v) || 0;
   const settings = { ...form, points: form.points.map(num), unplaced: num(form.unplaced) };
-  // Judges are chosen by position (A, B, C), so take the names from the class with the most judges.
-  const judgeNames = groups.reduce((most, [, lines]) => (lines.length > most.length ? lines.map((l) => l.title) : most), []);
+  const judgeNames = judgeLines.map((l) => l.title);
+  const changed = draft !== null && JSON.stringify(draft) !== JSON.stringify(base);
+  const judgesChanged = !!stored?.judgeNames && judgeNames.length > 0 && stored.judgeNames.join('|') !== judgeNames.join('|');
+  const locked = isWizardReadOnly(show?.project_data, 'results');
+  const cannotSave = settingsProblem(judgeNames.map(() => ({ results: [] })), settings);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const next = await updateProjectData(supabase, showId, (latest) => {
+        if (isWizardReadOnly(latest, 'results')) throw new Error('Results Entry has been locked. Refresh the page.');
+        return { ...latest, overallResults: { ...(latest.overallResults || {}), [itemId]: { ...settings, judgeNames } } };
+      });
+      setShow((s) => ({ ...s, project_data: next }));
+      setDraft(null);
+      toast({ title: 'Settings saved', description: 'These settings will open again for this class.' });
+    } catch (e) {
+      toast({ title: 'Could not save the settings', description: e.message, variant: 'destructive' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const status = locked ? 'Results Entry is locked.'
+    : viewOnly ? 'You have view-only access.'
+      : changed ? 'Changes are not saved yet.'
+        : stored ? 'Saved for this class.' : 'Not saved yet. These are the starting settings.';
+  const footer = (
+    <div className="space-y-2">
+      <Button type="button" className="w-full" onClick={save} disabled={saving || locked || viewOnly || !!cannotSave || (!!stored && !changed && !judgesChanged)}>
+        {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+        Save for this class
+      </Button>
+      <p className="text-xs text-muted-foreground">{status}</p>
+    </div>
+  );
 
   return (
     <>
@@ -291,15 +333,21 @@ const OverallResultsPage = () => {
             </h2>
           )}
           <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
-            Preview only. Nothing is saved, the public does not see this, and the judges&apos; scores are not changed.
+            The result below is a preview: the public does not see it, and the judges&apos; scores are not changed.
           </p>
 
           {error && <p className="text-sm text-destructive">Could not load the judges&apos; results: {error}</p>}
           {!error && groups.length === 0 && <p className="text-sm text-muted-foreground">No judges were found for this class.</p>}
 
+          {judgesChanged && (
+            <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              The judges of this class changed after these settings were saved. Check the judge choices, then save again.
+            </p>
+          )}
+
           {!error && groups.length > 0 && (
             <div className="grid items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
-              <SettingsCard settings={form} judgeNames={judgeNames} onChange={change} />
+              <SettingsCard settings={form} judgeNames={judgeNames} onChange={change} footer={footer} />
               <div className="space-y-5">
                 {groups.map(([ck, lines]) => (
                   <section key={ck} className="space-y-2">

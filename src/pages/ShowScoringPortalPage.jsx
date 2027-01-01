@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, ClipboardList, ChevronRight, CheckCircle2, Filter, FileText, Globe } from 'lucide-react';
+import { ArrowLeft, Loader2, ClipboardList, ChevronRight, ChevronDown, Gavel, UserCheck, CheckCircle2, Filter, FileText, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import Navigation from '@/components/Navigation';
 import { useShowScoringClasses } from '@/hooks/useShowScoringClasses';
 import NoResultsAccess from '@/components/results/NoResultsAccess';
@@ -12,6 +13,7 @@ import JudgeBar from '@/components/scoring/JudgeBar';
 import { judgeNeed, judgesByClass, needText } from '@/lib/scoringJudgeNeed';
 import { setSilenced } from '@/lib/scoringSilence';
 import { saveJudgeChoices } from '@/lib/scoringJudgeSave';
+import { judgeNamesOf } from '@/lib/scoringJudgeLinks';
 import { buildShowScoringRows } from '@/hooks/useShowScoringClasses';
 import { formatSheetDate, formatScore, workOrderLabel } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
@@ -44,6 +46,8 @@ const ShowScoringPortalPage = () => {
   // "Choose 2 more judges" on a row opens the assignment window on that class.
   const [focusKey, setFocusKey] = useState(null);
   const clearFocus = useCallback(() => setFocusKey(null), []);
+  // Which setup panel the top buttons have open: 'judging', 'access' or none.
+  const [panel, setPanel] = useState(null);
   // Posting to the public Results page. postingReady stays false until the posting SQL has been run.
   const [postingReady, setPostingReady] = useState(false);
   const [autoPost, setAutoPost] = useState(false);
@@ -316,6 +320,15 @@ const ShowScoringPortalPage = () => {
 
   if (!isLoading && show && !canPost) return <NoResultsAccess />;
 
+  const showSetup = !isLoading && !viewOnly && rows.length > 0;
+  const panelButton = (key, Icon, label) => (
+    <Button type="button" variant={panel === key ? 'secondary' : 'outline'} size="sm" aria-expanded={panel === key}
+      onClick={() => setPanel((p) => (p === key ? null : key))}>
+      <Icon className="mr-1.5 h-4 w-4" /> {label}
+      <ChevronDown className={`ml-1.5 h-4 w-4 transition-transform ${panel === key ? 'rotate-180' : ''}`} />
+    </Button>
+  );
+
   return (
     <>
       <Helmet><title>{show?.project_name || 'Show'} - Scoring Portal</title></Helmet>
@@ -331,10 +344,25 @@ const ShowScoringPortalPage = () => {
               <SectionAdminButton showId={showId} sectionKey="scoringPortal" />
             </div>
           </div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold">
-            <ClipboardList className="h-6 w-6" />
-            Scoring Portal
-          </h1>
+          <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <h1 className="flex items-center gap-2 text-2xl font-semibold">
+              <ClipboardList className="h-6 w-6" />
+              Scoring Portal
+            </h1>
+            {showSetup && (
+              <div className="flex flex-wrap items-center gap-2 border-l pl-4">
+                {show && panelButton('judging', Gavel, 'Judging Configuration')}
+                {judgeNamesOf(rows).length > 0 && panelButton('access', UserCheck, 'Judge Access')}
+              </div>
+            )}
+            {showSetup && postingReady && (
+              <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm font-medium"
+                title={autoPost ? 'On: classes post by themselves when all judges are done' : 'Off: approve each class in Results Entry'}>
+                <Switch checked={autoPost} onCheckedChange={toggleAutoPost} />
+                Auto Post Results
+              </label>
+            )}
+          </div>
           <p className="mb-4 text-sm text-muted-foreground">
             {show?.project_name} · {rows.length} score sheet{rows.length === 1 ? '' : 's'} (one per class and judge). Click a row to open it.
           </p>
@@ -345,14 +373,12 @@ const ShowScoringPortalPage = () => {
             </p>
           )}
 
-          {rows.length > 0 && !viewOnly && <JudgeAccessPanel showId={showId} rows={rows} show={show} book={book} />}
-
-          {postingReady && rows.length > 0 && !viewOnly && (
-            <label className="mb-4 flex w-fit cursor-pointer items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
-              <input type="checkbox" className="h-4 w-4" checked={autoPost} onChange={(e) => toggleAutoPost(e.target.checked)} />
-              <span className="font-medium">Auto-post results when all judges are done</span>
-              <span className="text-xs text-muted-foreground">{autoPost ? 'On' : 'Off: approve each class in Results Entry'}</span>
-            </label>
+          {showSetup && <JudgeAccessPanel showId={showId} rows={rows} show={show} book={book} open={panel === 'access'} />}
+          {/* Stays mounted while closed: "Choose 1 more judge" on a row opens its window from here. */}
+          {showSetup && show && (
+            <div className={panel === 'judging' ? '' : 'hidden'}>
+              <JudgeBar show={show} book={book} rows={rows} onSaved={onJudgesSaved} onJudgeAdded={setShow} focusKey={focusKey} onFocusDone={clearFocus} />
+            </div>
           )}
 
           {isLoading ? (
@@ -402,9 +428,6 @@ const ShowScoringPortalPage = () => {
               )}
               <span className="ml-auto rounded-full bg-background px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm">Showing {filteredRows.length} of {rows.length}</span>
             </div>
-            {show && !viewOnly && (
-              <JudgeBar show={show} book={book} rows={rows} onSaved={onJudgesSaved} onJudgeAdded={setShow} focusKey={focusKey} onFocusDone={clearFocus} />
-            )}
             <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="bg-muted text-left">
