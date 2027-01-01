@@ -22,6 +22,7 @@ export const FOREIGN_KEYS = [
   'coverImageUrl',     // Housing public page
   'publicPage',        // Housing public page
   'overallResults',    // Overall Results: settings saved per class
+  'overallResultsDefault', // Overall Results: settings for all classes (Scoring Portal)
 ];
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildOverallResults, settingsProblem, defaultOrder } from './overallResults';
+import { buildOverallResults, settingsProblem, defaultOrder, resolveSettings } from './overallResults';
 
 // results in the same shape a judge's sheet is saved in
 const sheet = (scores) => {
@@ -117,5 +117,20 @@ describe('settingsProblem', () => {
   it('needs enough judges to drop', () => {
     expect(settingsProblem(judges.slice(0, 2), { judgeUse: 'dropBoth' })).toContain('at least 3 judges');
     expect(settingsProblem(judges, { judgeUse: 'custom', chosen: [] })).toContain('at least one judge');
+  });
+});
+
+describe('resolveSettings', () => {
+  const pd = { overallResultsDefault: { calc: 'pointsAvg' }, overallResults: { box1: { calc: 'placeSum', judgeNames: ['x'] } } };
+  it('uses the class settings, then the show settings, then the starting ones', () => {
+    expect(resolveSettings(pd, 'box1')).toMatchObject({ source: 'class', settings: { calc: 'placeSum' } });
+    expect(resolveSettings(pd, 'box1').settings.judgeNames).toBeUndefined();
+    expect(resolveSettings(pd, 'box2')).toMatchObject({ source: 'show', settings: { calc: 'pointsAvg' } });
+    expect(resolveSettings({}, 'box2')).toMatchObject({ source: 'start', settings: { calc: 'pointsSum' } });
+  });
+
+  it('lets the marked Tiebreaker judge decide ties', () => {
+    const marked = robert.map((j, i) => ({ ...j, tiebreaker: i === 1 }));
+    expect(buildOverallResults(marked)[0].backNumber).toBe('218');
   });
 });

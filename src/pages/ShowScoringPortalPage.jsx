@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, ClipboardList, ChevronRight, ChevronDown, Gavel, UserCheck, CheckCircle2, Filter, FileText, Globe } from 'lucide-react';
+import { ArrowLeft, Loader2, ClipboardList, ChevronRight, ChevronDown, Gavel, UserCheck, Trophy, CheckCircle2, Filter, FileText, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import Navigation from '@/components/Navigation';
@@ -10,6 +10,7 @@ import NoResultsAccess from '@/components/results/NoResultsAccess';
 import SectionAdminButton from '@/components/show/SectionAdminButton';
 import JudgeAccessPanel from '@/components/scoring/JudgeAccessPanel';
 import JudgeBar from '@/components/scoring/JudgeBar';
+import OverallSetupPanel from '@/components/scoring/OverallSetupPanel';
 import { judgeNeed, judgesByClass, needText } from '@/lib/scoringJudgeNeed';
 import { setSilenced } from '@/lib/scoringSilence';
 import { saveJudgeChoices } from '@/lib/scoringJudgeSave';
@@ -46,7 +47,7 @@ const ShowScoringPortalPage = () => {
   // "Choose 2 more judges" on a row opens the assignment window on that class.
   const [focusKey, setFocusKey] = useState(null);
   const clearFocus = useCallback(() => setFocusKey(null), []);
-  // Which setup panel the top buttons have open: 'judging', 'access' or none.
+  // Which setup panel the top buttons have open: 'judging', 'access', 'overall' or none.
   const [panel, setPanel] = useState(null);
   // Posting to the public Results page. postingReady stays false until the posting SQL has been run.
   const [postingReady, setPostingReady] = useState(false);
@@ -353,6 +354,7 @@ const ShowScoringPortalPage = () => {
               <div className="flex flex-wrap items-center gap-2 border-l pl-4">
                 {show && panelButton('judging', Gavel, 'Judging Configuration')}
                 {judgeNamesOf(rows).length > 0 && panelButton('access', UserCheck, 'Judge Access')}
+                {show && panelButton('overall', Trophy, 'Configuring Overall Results')}
               </div>
             )}
             {showSetup && postingReady && (
@@ -374,6 +376,7 @@ const ShowScoringPortalPage = () => {
           )}
 
           {showSetup && <JudgeAccessPanel showId={showId} rows={rows} show={show} book={book} open={panel === 'access'} />}
+          {showSetup && show && <OverallSetupPanel showId={showId} show={show} setShow={setShow} rows={rows} open={panel === 'overall'} />}
           {/* Stays mounted while closed: "Choose 1 more judge" on a row opens its window from here. */}
           {showSetup && show && (
             <div className={panel === 'judging' ? '' : 'hidden'}>

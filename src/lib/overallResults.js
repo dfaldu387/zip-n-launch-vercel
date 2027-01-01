@@ -38,13 +38,29 @@ export const DEFAULT_SETTINGS = {
   order: 'high',
   points: DEFAULT_POINTS,
   unplaced: 0,
-  tieJudge: 0, // judge position, or null
+  tieJudge: 'marked', // judge position, null, or 'marked' = the class's Tiebreaker judge (else A)
   tieJudge2: null,
 };
 
 const round = (n) => Math.round(n * 10000) / 10000; // removes 0.1 + 0.2 noise
 const backKey = (v) => String(v ?? '').trim().toLowerCase();
 const isTime = (x) => x.status === 'timed' || x.status === 'no_time';
+
+const num = (v) => Number(v) || 0; // an empty or half-typed box counts as 0
+
+/** The settings with the number boxes (kept as typed on screen) read as numbers. */
+export const readSettings = (form) => ({ ...form, points: form.points.map(num), unplaced: num(form.unplaced) });
+
+/**
+ * The settings one class uses: its own, else the show's (set on the Scoring Portal), else the
+ * starting ones. source: 'class' | 'show' | 'start'.
+ */
+export const resolveSettings = (projectData, itemId) => {
+  const own = projectData?.overallResults?.[itemId];
+  const saved = own || projectData?.overallResultsDefault;
+  const { judgeNames: _names, ...kept } = saved || {};
+  return { settings: { ...DEFAULT_SETTINGS, ...kept }, source: own ? 'class' : saved ? 'show' : 'start' };
+};
 
 /** true for each judge whose results count in the total. */
 export const includedJudges = (count, settings) => {
@@ -147,7 +163,10 @@ export const buildOverallResults = (judges, settings) => {
 
   const byBack = (a, b) => a.backNumber.localeCompare(b.backNumber, undefined, { numeric: true });
   const byTotal = (a, b) => (s.order === 'low' ? a.total - b.total : b.total - a.total);
-  const tieJudges = [s.tieJudge, s.tieJudge2].filter((i) => i !== null && i !== undefined && i < list.length);
+  const marked = Math.max(list.findIndex((j) => j.tiebreaker), 0);
+  const tieJudges = [s.tieJudge, s.tieJudge2]
+    .map((i) => (i === 'marked' ? marked : i))
+    .filter((i) => i !== null && i !== undefined && i < list.length);
   // The tie judge's own placing, even when that result is left out of the total.
   const tiePlace = (r, i) => r.cells[i]?.placing ?? Infinity;
   const byTieJudges = (a, b) => {
