@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildOverallResults, settingsProblem, defaultOrder, resolveSettings } from './overallResults';
+import { buildOverallResults, settingsProblem, defaultOrder, resolveSettings, saveClassSettings } from './overallResults';
 
 // results in the same shape a judge's sheet is saved in
 const sheet = (scores) => {
@@ -132,5 +132,22 @@ describe('resolveSettings', () => {
   it('lets the marked Tiebreaker judge decide ties', () => {
     const marked = robert.map((j, i) => ({ ...j, tiebreaker: i === 1 }));
     expect(buildOverallResults(marked)[0].backNumber).toBe('218');
+  });
+});
+
+describe('settings per class key', () => {
+  const pd = { overallResults: { box1: { calc: 'placeSum' } } };
+  const classes = [{ classKey: 'a', itemId: 'box1' }, { classKey: 'b', itemId: null }];
+
+  it('prefers the class key and falls back to the older schedule box entry', () => {
+    const next = saveClassSettings(pd, classes, { calc: 'pointsAvg' });
+    expect(resolveSettings(next, 'a', 'box1').settings.calc).toBe('pointsAvg');
+    expect(resolveSettings(next, 'b', null).settings.calc).toBe('pointsAvg');
+    expect(resolveSettings(next, 'c', 'box1').settings.calc).toBe('placeSum');
+  });
+
+  it('removes both entries when a class goes back to the show settings', () => {
+    const next = saveClassSettings(saveClassSettings(pd, classes, { calc: 'pointsAvg' }), classes, null);
+    expect(next.overallResults).toEqual({});
   });
 });

@@ -19,6 +19,13 @@ export const judgesByClass = (rows) => rows.reduce((out, r) => {
     return out;
 }, {});
 
+/** { total: classes, ready: classes whose judges are chosen, in the number set in step 1 } */
+export const assignmentProgress = (showData, rows) => {
+    const have = Object.entries(judgesByClass(rows));
+    const ready = have.filter(([key, n]) => n > 0 && !needText(n, judgeNeed(showData, key))).length;
+    return { total: have.length, ready };
+};
+
 const plural = (n) => `judge${n === 1 ? '' : 's'}`;
 
 /** What is wrong with a class's judges, or '' when the number is right (or none is set). */

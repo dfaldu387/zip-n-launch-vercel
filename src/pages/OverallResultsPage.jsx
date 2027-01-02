@@ -17,7 +17,8 @@ import { getScheduledClasses } from '@/lib/resultsUtils';
 import { formatScore } from '@/lib/scoringSheetInfo';
 import { ordinal } from '@/lib/scoreMath';
 import { cn } from '@/lib/utils';
-import { buildOverallResults, settingsProblem, resolveSettings, readSettings } from '@/lib/overallResults';
+import { buildOverallResults, settingsProblem, resolveSettings, readSettings, ownSettings, saveClassSettings } from '@/lib/overallResults';
+import { classLabel } from '@/lib/scoringJudgeSets';
 import OverallSettingsCard from '@/components/results/OverallSettingsCard';
 
 const SOURCE_TEXT = { tablet: 'Received', typed: 'Received', scoring: 'Still scoring', waiting: 'Nothing yet' };
@@ -110,8 +111,7 @@ const OverallResultsPage = () => {
   const [saved, setSaved] = useState(null);
   const [liveKeys, setLiveKeys] = useState(() => new Set());
   const [error, setError] = useState('');
-  // What was saved for this class; `draft` holds changes not saved yet.
-  const stored = show?.project_data?.overallResults?.[itemId];
+  // `draft` holds changes not saved yet.
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
@@ -137,7 +137,9 @@ const OverallResultsPage = () => {
   // One schedule box can hold more than one scoring class; each gets its own table.
   const groups = useMemo(() => {
     const byClass = new Map();
-    (judgeLinesByClass(rows)[itemId] || []).forEach((l) => {
+    // A class that is not on the schedule is opened by its class key instead.
+    const placed = rows.map((r) => (r.scheduleItemId ? r : { ...r, scheduleItemId: r.classKey }));
+    (judgeLinesByClass(placed)[itemId] || []).forEach((l) => {
       const ck = classKeyOf(l.row);
       if (!byClass.has(ck)) byClass.set(ck, []);
       byClass.get(ck).push(l);
@@ -146,7 +148,11 @@ const OverallResultsPage = () => {
   }, [rows, itemId]);
   // Judges are chosen by position (A, B, C), so use the class with the most judges.
   const judgeLines = useMemo(() => groups.reduce((most, [, lines]) => (lines.length > most.length ? lines : most), []), [groups]);
-  const resolved = useMemo(() => resolveSettings(show?.project_data, itemId), [show, itemId]);
+  const classes = useMemo(() => groups.map(([classKey]) => ({ classKey, itemId })), [groups, itemId]);
+  // What was saved for this class.
+  const firstKey = classes[0]?.classKey;
+  const stored = ownSettings(show?.project_data, firstKey, itemId);
+  const resolved = useMemo(() => resolveSettings(show?.project_data, firstKey, itemId), [show, firstKey, itemId]);
   const base = resolved.settings;
   // Number boxes are kept as typed; the numbers are read from them below.
   const form = draft || base;
@@ -171,12 +177,11 @@ const OverallResultsPage = () => {
     try {
       const next = await updateProjectData(supabase, showId, (latest) => {
         if (isWizardReadOnly(latest, 'results')) throw new Error('Results Entry has been locked. Refresh the page.');
-        const { [itemId]: _old, ...others } = latest.overallResults || {};
-        return { ...latest, overallResults: own ? { ...others, [itemId]: own } : others };
+        return saveClassSettings(latest, classes, own);
       });
       setShow((s) => ({ ...s, project_data: next }));
       setDraft(null);
-      toast({ title: own ? 'Settings saved' : 'This class now uses the show setting' });
+      toast({ title: own ? 'Settings saved' : 'Settings of this class removed' });
     } catch (e) {
       toast({ title: 'Could not save the settings', description: e.message, variant: 'destructive' });
     } finally {
@@ -199,7 +204,7 @@ const OverallResultsPage = () => {
       </Button>
       {stored && (
         <Button type="button" variant="outline" className="w-full" onClick={() => save(null)} disabled={blocked}>
-          Use the show setting
+          {show?.project_data?.overallResultsDefault ? 'Use the show setting' : 'Remove these settings'}
         </Button>
       )}
       <p className="text-xs text-muted-foreground">{status}</p>
@@ -213,6 +218,7 @@ const OverallResultsPage = () => {
         <Navigation />
         <main className="mx-auto max-w-7xl space-y-5 px-4 py-12 sm:px-6 lg:px-8">
           <PageHeader title="Overall Results" backTo={`/horse-show-manager/results-management/${showId}`} />
+          {!scheduled && groups.length > 0 && <h2 className="text-lg font-semibold">{classLabel(groups[0][1][0].row)}</h2>}
           {scheduled && (
             <h2 className="text-lg font-semibold">
               {scheduled.classNumber != null && <span className="mr-2 font-mono text-muted-foreground">#{scheduled.classNumber}</span>}

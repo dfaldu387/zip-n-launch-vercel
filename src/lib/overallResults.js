@@ -52,14 +52,35 @@ const num = (v) => Number(v) || 0; // an empty or half-typed box counts as 0
 export const readSettings = (form) => ({ ...form, points: form.points.map(num), unplaced: num(form.unplaced) });
 
 /**
- * The settings one class uses: its own, else the show's (set on the Scoring Portal), else the
- * starting ones. source: 'class' | 'show' | 'start'.
+ * A class's own settings are saved under its class key, so it does not need to be on the schedule.
+ * Older saves used the schedule box id, so callers pass that as a second key.
  */
-export const resolveSettings = (projectData, itemId) => {
-  const own = projectData?.overallResults?.[itemId];
+export const ownSettings = (projectData, ...keys) =>
+  keys.map((k) => projectData?.overallResults?.[k]).find(Boolean) || null;
+
+/**
+ * The settings one class uses: its own, else the show's, else the starting ones.
+ * source: 'class' | 'show' | 'start'.
+ */
+export const resolveSettings = (projectData, ...keys) => {
+  const own = ownSettings(projectData, ...keys);
   const saved = own || projectData?.overallResultsDefault;
   const { judgeNames: _names, ...kept } = saved || {};
   return { settings: { ...DEFAULT_SETTINGS, ...kept }, source: own ? 'class' : saved ? 'show' : 'start' };
+};
+
+/**
+ * Put the same settings on many classes: [{ classKey, itemId }]. null removes a class's own
+ * settings. A schedule box's older entry is kept on save: other classes in the box may use it.
+ */
+export const saveClassSettings = (projectData, classes, own) => {
+  const next = { ...(projectData?.overallResults || {}) };
+  classes.forEach(({ classKey, itemId }) => {
+    if (own) { next[classKey] = own; return; }
+    delete next[classKey];
+    if (itemId) delete next[itemId];
+  });
+  return { ...projectData, overallResults: next };
 };
 
 /** true for each judge whose results count in the total. */

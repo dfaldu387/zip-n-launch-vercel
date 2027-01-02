@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, ClipboardList, ChevronRight, ChevronDown, Gavel, UserCheck, Trophy, CheckCircle2, Filter, FileText, Globe } from 'lucide-react';
+import { ArrowLeft, Loader2, ClipboardList, ChevronRight, ChevronDown, Gavel, UserCheck, Trophy, CheckCircle2, XCircle, Filter, FileText, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import Navigation from '@/components/Navigation';
@@ -11,7 +11,9 @@ import SectionAdminButton from '@/components/show/SectionAdminButton';
 import JudgeAccessPanel from '@/components/scoring/JudgeAccessPanel';
 import JudgeBar from '@/components/scoring/JudgeBar';
 import OverallSetupPanel from '@/components/scoring/OverallSetupPanel';
-import { judgeNeed, judgesByClass, needText } from '@/lib/scoringJudgeNeed';
+import OverallConfigDialog from '@/components/scoring/OverallConfigDialog';
+import { overallClasses, overallProgress, tiebreakerFirst } from '@/lib/overallStatus';
+import { assignmentProgress, judgeNeed, judgesByClass, needText } from '@/lib/scoringJudgeNeed';
 import { setSilenced } from '@/lib/scoringSilence';
 import { saveJudgeChoices } from '@/lib/scoringJudgeSave';
 import { judgeNamesOf } from '@/lib/scoringJudgeLinks';
@@ -49,6 +51,10 @@ const ShowScoringPortalPage = () => {
   const clearFocus = useCallback(() => setFocusKey(null), []);
   // Which setup panel the top buttons have open: 'judging', 'access', 'overall' or none.
   const [panel, setPanel] = useState(null);
+  // "Result config" column: the class whose popup is open, and the class to edit in the panel.
+  const [configKey, setConfigKey] = useState(null);
+  const [editKey, setEditKey] = useState(null);
+  const clearEdit = useCallback(() => setEditKey(null), []);
   // Posting to the public Results page. postingReady stays false until the posting SQL has been run.
   const [postingReady, setPostingReady] = useState(false);
   const [autoPost, setAutoPost] = useState(false);
@@ -256,7 +262,9 @@ const ShowScoringPortalPage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, postingReady, autoPost, autoPostSince, viewOnly, canPost, completed, rows, book, show, photoKeys]);
 
-  const filteredRows = rows.filter((r) => {
+  const overall = useMemo(() => overallClasses(show?.project_data, rows), [show, rows]);
+  const overallByKey = useMemo(() => new Map(overall.map((c) => [c.classKey, c])), [overall]);
+  const filteredRows = tiebreakerFirst(rows.filter((r) => {
     if (filters.status === 'alldone' && !allDone(r)) return false;
     if (filters.status === 'ready' && postOf(r).state !== 'ready') return false;
     if (filters.status === 'posted' && postOf(r).state !== 'posted') return false;
@@ -266,7 +274,7 @@ const ShowScoringPortalPage = () => {
     if (filters.status === 'notstarted' && placingOf(r) !== 'notstarted') return false;
     if (filters.status === 'inprogress' && placingOf(r) !== 'inprogress') return false;
     return true;
-  });
+  }));
   const anyFilter = Object.values(filters).some(Boolean);
   // Back goes where the portal was opened from. Remembered, because coming back from a
   // score sheet arrives here without the ?from= part.
@@ -319,11 +327,27 @@ const ShowScoringPortalPage = () => {
   const haveByClass = judgesByClass(rows);
   const judgeProblem = (r) => needText(haveByClass[r.classKey] || 0, judgeNeed(show?.project_data, r.classKey));
 
+  // A setup button flashes red until every class is ready, then turns green.
+  const lookOf = ({ total, ready: n }) => (!total ? '' : n === total
+    ? 'border-emerald-600 bg-emerald-100 text-emerald-900 hover:bg-emerald-200 hover:text-emerald-900'
+    : 'animate-pulse motion-reduce:animate-none border-red-600 bg-red-100 text-red-900 hover:bg-red-200 hover:text-red-900');
+  const judging = assignmentProgress(show?.project_data, rows);
+  const results = overallProgress(overall);
+  const readyText = ({ total, ready: n }, what) => (total ? `${n} of ${total} classes ${what}` : undefined);
+  const configItem = configKey ? overallByKey.get(configKey) : null;
+  const editConfig = () => {
+    setEditKey(configKey);
+    setConfigKey(null);
+    setPanel('overall');
+    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const previewConfig = () => window.open(`/horse-show-manager/results-management/${showId}/overall?key=${encodeURIComponent(configItem.itemId || configItem.classKey)}`, '_blank', 'noopener');
+
   if (!isLoading && show && !canPost) return <NoResultsAccess />;
 
   const showSetup = !isLoading && !viewOnly && rows.length > 0;
-  const panelButton = (key, Icon, label) => (
-    <Button type="button" variant={panel === key ? 'secondary' : 'outline'} size="sm" aria-expanded={panel === key}
+  const panelButton = (key, Icon, label, look = '', title = undefined) => (
+    <Button type="button" variant={panel === key ? 'secondary' : 'outline'} size="sm" aria-expanded={panel === key} className={look} title={title}
       onClick={() => setPanel((p) => (p === key ? null : key))}>
       <Icon className="mr-1.5 h-4 w-4" /> {label}
       <ChevronDown className={`ml-1.5 h-4 w-4 transition-transform ${panel === key ? 'rotate-180' : ''}`} />
@@ -352,9 +376,9 @@ const ShowScoringPortalPage = () => {
             </h1>
             {showSetup && (
               <div className="flex flex-wrap items-center gap-2 border-l pl-4">
-                {show && panelButton('judging', Gavel, 'Judging Configuration')}
+                {show && panelButton('judging', Gavel, 'Judging Configuration', lookOf(judging), readyText(judging, 'have their judges'))}
                 {judgeNamesOf(rows).length > 0 && panelButton('access', UserCheck, 'Judge Access')}
-                {show && panelButton('overall', Trophy, 'Configuring Overall Results')}
+                {show && panelButton('overall', Trophy, 'Configuring Overall Results', lookOf(results), readyText(results, 'ready'))}
               </div>
             )}
             {showSetup && postingReady && (
@@ -376,7 +400,7 @@ const ShowScoringPortalPage = () => {
           )}
 
           {showSetup && <JudgeAccessPanel showId={showId} rows={rows} show={show} book={book} open={panel === 'access'} />}
-          {showSetup && show && <OverallSetupPanel showId={showId} show={show} setShow={setShow} rows={rows} open={panel === 'overall'} />}
+          {showSetup && show && <OverallSetupPanel showId={showId} show={show} setShow={setShow} rows={rows} open={panel === 'overall'} editKey={editKey} onEditDone={clearEdit} />}
           {/* Stays mounted while closed: "Choose 1 more judge" on a row opens its window from here. */}
           {showSetup && show && (
             <div className={panel === 'judging' ? '' : 'hidden'}>
@@ -449,12 +473,13 @@ const ShowScoringPortalPage = () => {
                     <th className="px-2 py-2">Judges done</th>
                     <th className="px-2 py-2">Score sheet</th>
                     <th className="px-2 py-2" />
+                    <th className="px-2 py-2" title="How the overall result of the class is calculated">Result config</th>
                     {postingReady && <th className="px-2 py-2" title="Shown on the public Results page once posted">Public results</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {filteredRows.length === 0 && (
-                    <tr><td colSpan={postingReady ? 15 : 14} className="px-3 py-8 text-center text-muted-foreground">No score sheets match these filters.</td></tr>
+                    <tr><td colSpan={postingReady ? 16 : 15} className="px-3 py-8 text-center text-muted-foreground">No score sheets match these filters.</td></tr>
                   )}
                   {filteredRows.map((r, i) => {
                     const done = completed[r.key];
@@ -464,7 +489,7 @@ const ShowScoringPortalPage = () => {
                     return (
                       <React.Fragment key={r.key}>
                         {newClass && i > 0 && (
-                          <tr aria-hidden="true"><td colSpan={postingReady ? 15 : 14} className="h-3 border-y border-slate-300 bg-slate-100 p-0 dark:border-slate-700 dark:bg-slate-900" /></tr>
+                          <tr aria-hidden="true"><td colSpan={postingReady ? 16 : 15} className="h-3 border-y border-slate-300 bg-slate-100 p-0 dark:border-slate-700 dark:bg-slate-900" /></tr>
                         )}
                         <tr data-key={r.key} className={`cursor-pointer hover:bg-muted/60 ${newClass ? '' : 'border-t border-dashed'} ${r.key === lastKey ? 'bg-primary/5' : 'bg-background'}`} onClick={() => open(r)}>
                           <td className="border-l-4 border-l-primary px-2 py-2.5 font-semibold"><span className={newClass ? '' : 'invisible'}>{r.classNumber != null ? r.classNumber : '—'}</span></td>
@@ -563,7 +588,7 @@ const ShowScoringPortalPage = () => {
                                     : 'text-xs text-muted-foreground'}
                                 >
                                   {every ? <><CheckCircle2 className="h-3.5 w-3.5" /> All judges done</> : `${n} of ${js.length}`}
-                                  {js.length > 1 && <span className="ml-1 tracking-wide">{js.map((x) => (x.done ? '✔' : '○')).join(' ')}</span>}
+                                  {js.length > 1 && <span className="ml-1 whitespace-nowrap tracking-wide">{js.map((x) => (x.done ? '✔' : '○')).join(' ')}</span>}
                                 </span>
                               );
                             })()}
@@ -581,6 +606,19 @@ const ShowScoringPortalPage = () => {
                             ) : <span className="text-xs text-muted-foreground">—</span>}
                           </td>
                           <td className="px-2 py-2.5 text-muted-foreground"><ChevronRight className="h-4 w-4" /></td>
+                          <td className="px-2 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                            {newClass && (() => {
+                              const c = overallByKey.get(r.classKey);
+                              if (!c || c.state === 'single') return <span className="text-xs text-muted-foreground">—</span>;
+                              const ok = c.state === 'ready';
+                              const text = ok ? 'Configured' : c.state === 'none' ? 'Not configured' : 'No tiebreaker judge';
+                              return (
+                                <button type="button" className="rounded-full p-1 hover:bg-muted" title={`${text}. Click to see.`} aria-label={`Result configuration: ${text}`} onClick={() => setConfigKey(r.classKey)}>
+                                  {ok ? <CheckCircle2 className="h-5 w-5 text-emerald-600" /> : <XCircle className="h-5 w-5 text-red-600" />}
+                                </button>
+                              );
+                            })()}
+                          </td>
                           {postingReady && (
                             <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                               {(() => {
@@ -617,7 +655,7 @@ const ShowScoringPortalPage = () => {
                         </tr>
                         {done && openKey === r.key && (
                           <tr className="border-t bg-emerald-50/60 dark:bg-emerald-950/20">
-                            <td colSpan={postingReady ? 15 : 14} className="px-3 py-3">
+                            <td colSpan={postingReady ? 16 : 15} className="px-3 py-3">
                               <p className="mb-2 text-xs font-medium text-muted-foreground">
                                 Placings for {r.judgeName || 'this judge'} · {r.divisionName}
                               </p>
@@ -648,6 +686,13 @@ const ShowScoringPortalPage = () => {
             </div>
             </>
           )}
+          <OverallConfigDialog
+            item={configItem}
+            onClose={() => setConfigKey(null)}
+            onPreview={previewConfig}
+            onEdit={showSetup ? editConfig : null}
+            onJudging={showSetup ? () => { setConfigKey(null); setPanel('judging'); scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' }); } : null}
+          />
         </div>
       </div>
     </>

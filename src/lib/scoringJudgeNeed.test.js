@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { judgeNeed, needText, saveNumber, saveWho, assignCounts } from './scoringJudgeNeed';
+import { judgeNeed, needText, saveNumber, saveWho, assignCounts, assignmentProgress } from './scoringJudgeNeed';
 
 const old = { scoringJudgeDefault: { count: 3, mode: 'same', judges: ['A', 'B', 'C'], tiebreaker: 'C' } };
 
@@ -32,5 +32,17 @@ describe('judge number and assignments', () => {
         expect(needText(3, 2)).toBe('2 judges needed, 3 listed');
         expect(needText(3, 3)).toBe('');
         expect(needText(3, 0)).toBe('');
+    });
+});
+
+describe('assignmentProgress', () => {
+    const rows = [
+        { classKey: 'a', judgeName: 'Ann' }, { classKey: 'a', judgeName: 'Bob' },
+        { classKey: 'b', judgeName: 'Ann' },
+        { classKey: 'c', judgeName: '' },
+    ];
+    it('counts classes that have judges, in the number asked for', () => {
+        expect(assignmentProgress({}, rows)).toEqual({ total: 3, ready: 2 });
+        expect(assignmentProgress({ scoringJudgeDefault: { count: 2 } }, rows)).toEqual({ total: 3, ready: 1 });
     });
 });
